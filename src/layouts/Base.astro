@@ -173,7 +173,7 @@ const gaSnippet = [
     <ClientRouter />
     <slot name="head" />
   </head>
-  <body data-signed-in={navUser ? 'true' : 'false'}>
+  <body data-signed-in={navUser ? 'true' : 'false'} data-admin={navAdmin ? 'true' : 'false'}>
     <a href="#main" class="skip-link">Skip to content</a>
     <FHNav active={active} user={navUser} isAdmin={navAdmin} />
     <main id="main">

@@ -1,16 +1,22 @@
 ---
 import { ANALYTICS_EVENTS, ANALYTICS_LABELS, analyticsWindow, summarizeFunnel, summarizeMembers, countChange, type FunnelRow } from '../lib/analytics';
+import { formatMemberSource } from '../lib/first-touch';
 
 // Rendered only inside the authenticated admin page, after its allowlist check.
 const env = Astro.locals.runtime.env;
 const range = analyticsWindow(Astro.url.searchParams.get('days'));
-type Member = { id: string; name: string; handle: string | null; last_day: string; builds: number; failures: number; downloads: number; sample_builds: number; first_build: string | null; last_build: string | null };
+type Member = {
+  id: string; name: string; handle: string | null; last_day: string;
+  builds: number; failures: number; downloads: number; sample_builds: number;
+  first_build: string | null; last_build: string | null;
+  referrer_host: string | null; landing_path: string | null; utm_source: string | null;
+};
 const fontTypes = { mono: 'Monochrome', flat: 'Flat color', gradient: 'Gradient' };
 const sheetSources = { upload: 'Own sheet', sample: 'Sample sheet', unknown: 'Unknown' };
 type Failure = { created_at: string; kind: keyof typeof fontTypes; source: keyof typeof sheetSources; message: string };
 const [funnel, members, started, totals, topFonts, reviews, failures] = await Promise.all([
   env.DB.prepare('SELECT day, event, meta, count FROM funnel WHERE day BETWEEN ? AND ?').bind(range.previousStart, range.end).all<FunnelRow>(),
-  env.DB.prepare(`SELECT u.id, u.name, u.handle, MAX(a.day) AS last_day,
+  env.DB.prepare(`SELECT u.id, u.name, u.handle, u.referrer_host, u.landing_path, u.utm_source, MAX(a.day) AS last_day,
     SUM(CASE WHEN a.event = 'build_ok' AND a.source = 'upload' THEN a.count ELSE 0 END) AS builds,
     SUM(CASE WHEN a.event = 'build_fail' AND a.source = 'upload' THEN a.count ELSE 0 END) AS failures,
     SUM(CASE WHEN a.event = 'download' AND a.source = 'upload' THEN a.count ELSE 0 END) AS downloads,
@@ -111,11 +117,15 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
     <p class="note">Distinct signed-in members; admin accounts excluded at collection. Recorded since {start.get('member_activity')}. Earlier activity cannot be recovered. Returning means a successful upload build in this period and an earlier successful upload build on another UTC day. Anonymous use stays in the event totals above.</p>
     {activity.length ? <div class="table-scroll" tabindex="0" role="region" aria-label="Member activity table">
       <table>
-        <thead><tr><th scope="col">Member</th><th scope="col">Last activity</th><th scope="col">Upload builds</th><th scope="col">Upload failures</th><th scope="col">Upload downloads</th><th scope="col">Sample builds</th></tr></thead>
-        <tbody>{activity.slice(0, 100).map(m => <tr><th scope="row">{m.handle ? `@${m.handle}` : m.name}</th><td>{m.last_day}</td><td>{m.builds}</td><td>{m.failures}</td><td>{m.downloads}</td><td>{m.sample_builds}</td></tr>)}</tbody>
+        <thead><tr><th scope="col">Member</th><th scope="col">Last activity</th><th scope="col">Upload builds</th><th scope="col">Upload failures</th><th scope="col">Upload downloads</th><th scope="col">Sample builds</th><th scope="col">Came from</th><th scope="col">First page</th></tr></thead>
+        <tbody>{activity.slice(0, 100).map(m => {
+          const src = formatMemberSource(m);
+          return <tr><th scope="row">{m.handle ? `@${m.handle}` : m.name}</th><td>{m.last_day}</td><td>{m.builds}</td><td>{m.failures}</td><td>{m.downloads}</td><td>{m.sample_builds}</td><td>{src.cameFrom}</td><td>{src.firstPage}</td></tr>;
+        })}</tbody>
       </table>
       {activity.length > 100 && <p>Showing the 100 most recently active members. Totals include all members.</p>}
     </div> : <p class="empty">No signed-in member activity recorded in this period yet.</p>}
+    <p class="note">Source recorded since {start.get('member_source') ?? '—'}. Earlier members show —.</p>
     <p class="note">Only counts are shown. Unpublished sheets, font files, names, and preview text are never sent with these events. Multiple formats or repeat clicks count as multiple downloads.</p>
   </article>
 

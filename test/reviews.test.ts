@@ -35,4 +35,28 @@ describe('first-download review prompt', () => {
     expect(reviews.claimReviewPrompt()).toBe(true);
     expect(reviews.claimReviewPrompt()).toBe(false);
   });
+
+  it('maps review purpose values to labels and summarizes counts in canonical order', async () => {
+    const reviews = await import('../src/lib/reviews');
+    expect(reviews.reviewPurposeLabel('personal')).toBe('Personal project');
+    expect(reviews.reviewPurposeLabel('brand')).toBe('Logo or brand');
+    expect(reviews.reviewPurposeLabel('gift')).toBe('Gift');
+    expect(reviews.reviewPurposeLabel('school')).toBe('School');
+    expect(reviews.reviewPurposeLabel('other')).toBe('Something else');
+    expect(reviews.reviewPurposeLabel(null)).toBeNull();
+    expect(reviews.reviewPurposeLabel('invalid')).toBeNull();
+
+    expect(reviews.summarizeReviewPurposes([
+      { purpose: 'gift', count: 3 },
+      { purpose: 'school', count: 1 },
+      { purpose: null, count: 5 },
+      { purpose: 'unknown', count: 2 },
+    ])).toEqual([
+      { value: 'personal', label: 'Personal project', count: 0 },
+      { value: 'brand', label: 'Logo or brand', count: 0 },
+      { value: 'gift', label: 'Gift', count: 3 },
+      { value: 'school', label: 'School', count: 1 },
+      { value: 'other', label: 'Something else', count: 0 },
+    ]);
+  });
 });

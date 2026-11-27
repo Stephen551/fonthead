@@ -1,4 +1,19 @@
 import { test, expect, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+
+function localQuery<T>(sql: string): T[] {
+  const out = execFileSync(
+    process.execPath,
+    ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute', 'DB', '--local', '--json', '--command', sql],
+    { encoding: 'utf8' },
+  );
+  const parsed = JSON.parse(out) as [{ results: T[] }];
+  return parsed[0]?.results ?? [];
+}
+
+function sqlEscape(value: string): string {
+  return value.replace(/'/g, "''");
+}
 
 test.beforeEach(async ({ page }) => {
   // Separate local/CI rate-limit buckets; production Cloudflare owns this header.
@@ -113,4 +128,93 @@ test('review action rate-limits repeated requests and accepts the honeypot witho
   }
   expect((await request.post('/_actions/submitMakerReview', { headers, data })).status()).toBe(429);
   expect((await request.post('/_actions/submitMakerReview', { headers, data: { ...data, id: crypto.randomUUID(), website: 'bot.example', message: 'e2e review: honeypot must not be saved' } })).ok()).toBe(true);
+});
+
+test('leaving a rating and skipping the purpose question saves null purpose', async ({ page }) => {
+  test.setTimeout(120_000);
+  await build(page);
+  await download(page);
+  const form = reviewForm(page);
+  await form.getByRole('radio', { name: '4 stars', exact: true }).check();
+
+  let purposeCalls = 0;
+  page.on('request', (req) => {
+    if (req.url().includes('/_actions/setMakerReviewPurpose')) purposeCalls++;
+  });
+
+  const sent = page.waitForRequest(request => request.url().includes('/_actions/submitMakerReview'));
+  await form.getByRole('button', { name: 'send review', exact: true }).click();
+  const payload = (await sent).postDataJSON() as { id: string; rating: number };
+
+  await expect(page.getByRole('heading', { name: "What's this font for?" })).toBeVisible();
+  for (const label of ['Personal project', 'Logo or brand', 'Gift', 'School', 'Something else']) {
+    await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.getByRole('heading', { name: "What's this font for?" })).toHaveCount(0);
+  await expect(page.getByText('Thanks for reviewing Fonthead.', { exact: true })).toBeVisible();
+  expect(purposeCalls).toBe(0);
+
+  const rows = localQuery<{ id: string; rating: number; purpose: string | null }>(
+    `SELECT id, rating, purpose FROM maker_reviews WHERE id = '${sqlEscape(payload.id)}'`,
+  );
+  expect(rows).toEqual([{ id: payload.id, rating: 4, purpose: null }]);
+  localQuery(`DELETE FROM maker_reviews WHERE id = '${sqlEscape(payload.id)}'`);
+});
+
+test('tapping Gift saves purpose once, rejects invalid options, and ignores second submission', async ({ page, request }) => {
+  test.setTimeout(120_000);
+  await build(page);
+  await download(page);
+  const form = reviewForm(page);
+  await form.getByRole('radio', { name: '5 stars', exact: true }).check();
+
+  const sentReview = page.waitForRequest(req => req.url().includes('/_actions/submitMakerReview'));
+  await form.getByRole('button', { name: 'send review', exact: true }).click();
+  const reviewPayload = (await sentReview).postDataJSON() as { id: string; rating: number };
+  await expect(page.getByRole('heading', { name: "What's this font for?" })).toBeVisible();
+
+  // Rating is already persisted by itself before the follow-up question is answered.
+  const beforePurpose = localQuery<{ id: string; rating: number; purpose: string | null }>(
+    `SELECT id, rating, purpose FROM maker_reviews WHERE id = '${sqlEscape(reviewPayload.id)}'`,
+  );
+  expect(beforePurpose).toEqual([{ id: reviewPayload.id, rating: 5, purpose: null }]);
+
+  const purposeSection = page.locator('section[aria-labelledby="fh-review-purpose-heading"]');
+  for (const width of [375, 768, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await purposeSection.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+
+  const sentPurpose = page.waitForRequest(req => req.url().includes('/_actions/setMakerReviewPurpose'));
+  await page.getByRole('button', { name: 'Gift', exact: true }).click();
+  expect((await sentPurpose).postDataJSON()).toEqual({ id: reviewPayload.id, purpose: 'gift' });
+  await expect(page.getByRole('heading', { name: "What's this font for?" })).toHaveCount(0);
+  await expect(page.getByText('Thanks for reviewing Fonthead.', { exact: true })).toBeVisible();
+
+  const afterGift = localQuery<{ id: string; rating: number; purpose: string | null }>(
+    `SELECT id, rating, purpose FROM maker_reviews WHERE id = '${sqlEscape(reviewPayload.id)}'`,
+  );
+  expect(afterGift).toEqual([{ id: reviewPayload.id, rating: 5, purpose: 'gift' }]);
+
+  // Rule 8c: a second purpose submission for the same review id changes nothing, and rating is unchanged.
+  const headers = { 'cf-connecting-ip': `purpose-repeat-${crypto.randomUUID()}` };
+  const secondRes = await request.post('/_actions/setMakerReviewPurpose', {
+    headers,
+    data: { id: reviewPayload.id, purpose: 'school', rating: 1 },
+  });
+  expect(secondRes.ok()).toBe(true);
+  const afterSecond = localQuery<{ id: string; rating: number; purpose: string | null }>(
+    `SELECT id, rating, purpose FROM maker_reviews WHERE id = '${sqlEscape(reviewPayload.id)}'`,
+  );
+  expect(afterSecond).toEqual([{ id: reviewPayload.id, rating: 5, purpose: 'gift' }]);
+
+  // Invalid purpose option is rejected by server validation.
+  const invalidRes = await request.post('/_actions/setMakerReviewPurpose', {
+    headers,
+    data: { id: reviewPayload.id, purpose: 'custom-free-text' },
+  });
+  expect(invalidRes.status()).toBe(400);
+
+  localQuery(`DELETE FROM maker_reviews WHERE id = '${sqlEscape(reviewPayload.id)}'`);
 });

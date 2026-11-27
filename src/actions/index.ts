@@ -14,7 +14,7 @@ import { MAX_SOURCE_SHEETS, prepareSourceSheets, sourceSheetKeys, storeFontPubli
 import { mappingProblems } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
 import { parseBugContext, formatBugContext, hasBugSubstance, MIN_BUG_SHEET_BYTES, MAX_BUG_SHEET_BYTES } from '../lib/bugreport';
-import { submitMakerReview } from './reviews';
+import { submitMakerReview, setMakerReviewPurpose } from './reviews';
 
 // Soft ban: a suspended account can still sign in and browse, but every mutation
 // runs through here, so this one check makes the whole account read-only.
@@ -61,6 +61,7 @@ const MAX_FONT_BYTES = 5 * 1024 * 1024;
 
 export const server = {
   submitMakerReview,
+  setMakerReviewPurpose,
   toggleVote: defineAction({
     input: z.object({ fontId: z.string().min(1) }),
     handler: async ({ fontId }, ctx) => {

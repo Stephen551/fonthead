@@ -2,8 +2,10 @@
 // One delegated listener handles favorite/vote across every page; lazy-font
 // loading and the font-page size slider re-init on each navigation.
 import { actions } from 'astro:actions';
+import { syncFirstTouch } from '../lib/first-touch';
 
 const signedIn = () => document.body.dataset.signedIn === 'true';
+const isAdmin = () => document.body.dataset.admin === 'true';
 
 // Send a signed-out visitor to sign in, remembering where they were so the
 // vote/favorite they tried lands them back on the same font, not on /account.
@@ -662,6 +664,7 @@ function wireThemeOnce() {
 }
 
 function init() {
+  syncFirstTouch(isAdmin());
   lazyFonts();
   wireSlider();
   wireHero();
@@ -671,6 +674,10 @@ function init() {
   if (document.fonts?.ready) document.fonts.ready.then(fitSpecimens);
   else fitSpecimens();
 }
+
+// Capture first-touch immediately on initial document load before any View
+// Transitions navigation changes location or referrer.
+syncFirstTouch(isAdmin());
 
 // fires on initial load and after every View Transitions navigation
 document.addEventListener('astro:page-load', init);

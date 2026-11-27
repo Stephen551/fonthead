@@ -1,11 +1,12 @@
 import { betterAuth } from 'better-auth';
 import { sendResetEmail, sendVerificationEmail } from './email';
+import { recordMemberFirstTouch } from './first-touch';
 
 // Per-request Better Auth factory. On Workers the D1 binding only exists at
 // request time (Astro.locals.runtime.env), so the instance must be built per
 // request — never at module top level. Better Auth 1.5+ detects the D1 binding
 // natively, so we pass env.DB straight in.
-export function createAuth(env: Env) {
+export function createAuth(env: Env, request?: Request) {
   // Fail loud and early on a missing config rather than booting an auth instance
   // with an empty secret (which would silently break sessions in production).
   if (!env.BETTER_AUTH_SECRET || !env.BETTER_AUTH_URL) {
@@ -68,6 +69,35 @@ export function createAuth(env: Env) {
     // same verified email, instead of creating a duplicate account.
     account: { accountLinking: { enabled: true, trustedProviders: ['google'] } },
     trustedOrigins,
+    // Record first-touch source strictly on new account creation (covers both
+    // email/password sign-up and first-time Google OAuth sign-in; never fires on
+    // returning sign-ins). Excludes admins and never throws or blocks sign-up.
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user, context) => {
+            const cookieHeader =
+              request?.headers.get('cookie') ??
+              context?.headers?.get('cookie') ??
+              context?.request?.headers.get('cookie');
+            let siteHostname: string | undefined;
+            try {
+              siteHostname = new URL(request?.url ?? env.BETTER_AUTH_URL).hostname;
+            } catch {
+              /* ignore invalid URL */
+            }
+            await recordMemberFirstTouch({
+              db: env.DB,
+              adminEmails: env.ADMIN_EMAILS,
+              userId: user.id,
+              email: user.email,
+              cookieHeader,
+              siteHostname,
+            });
+          },
+        },
+      },
+    },
     advanced: {
       // single-origin app: Lax is the right default, and Secure everywhere but
       // local http. Explicit so it does not ride on a browser default.

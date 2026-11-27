@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { actions } from 'astro:actions';
-import { claimReviewPrompt, REVIEW_PUBLIC_PERMISSION } from '../lib/reviews';
+import { claimReviewPrompt, REVIEW_PUBLIC_PERMISSION, REVIEW_PURPOSES, type ReviewPurpose } from '../lib/reviews';
 
 export default function ReviewPrompt({ downloads }: { downloads: number }) {
   const [open, setOpen] = useState(false);
@@ -9,9 +9,14 @@ export default function ReviewPrompt({ downloads }: { downloads: number }) {
   const [allowPublic, setAllowPublic] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [purposeStep, setPurposeStep] = useState<'ask' | 'done' | 'skipped'>('ask');
+  const [savingPurpose, setSavingPurpose] = useState(false);
+  const [purposeError, setPurposeError] = useState('');
   const [error, setError] = useState('');
   const reviewId = useRef('');
   const sendingRef = useRef(false);
+  const purposeRef = useRef(false);
+  const purposeHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   useEffect(() => {
     if (downloads > 0 && claimReviewPrompt()) {
@@ -19,6 +24,12 @@ export default function ReviewPrompt({ downloads }: { downloads: number }) {
       setOpen(true);
     }
   }, [downloads]);
+
+  useEffect(() => {
+    if (sent && purposeStep === 'ask') {
+      purposeHeadingRef.current?.focus();
+    }
+  }, [sent, purposeStep]);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -45,8 +56,68 @@ export default function ReviewPrompt({ downloads }: { downloads: number }) {
     }
   }
 
+  async function choosePurpose(purpose: ReviewPurpose) {
+    if (purposeRef.current) return;
+    purposeRef.current = true;
+    setSavingPurpose(true);
+    setPurposeError('');
+    try {
+      const { error: failure } = await actions.setMakerReviewPurpose({
+        id: reviewId.current,
+        purpose,
+      });
+      if (failure) {
+        setPurposeError(failure.message || 'Could not save your answer. You can try again or skip.');
+      } else {
+        setPurposeStep('done');
+      }
+    } catch {
+      setPurposeError('Could not save your answer. You can try again or skip.');
+    } finally {
+      purposeRef.current = false;
+      setSavingPurpose(false);
+    }
+  }
+
   if (!open) return null;
-  if (sent) return <p role="status" className="fh-mono" style={{ marginTop: 18, fontSize: 12, color: 'var(--ink-soft)' }}>Thanks for reviewing Fonthead.</p>;
+  if (sent && purposeStep !== 'ask') {
+    return <p role="status" className="fh-mono" style={{ marginTop: 18, fontSize: 12, color: 'var(--ink-soft)' }}>Thanks for reviewing Fonthead.</p>;
+  }
+  if (sent) {
+    return (
+      <section aria-labelledby="fh-review-purpose-heading" style={{ marginTop: 18, padding: 16, border: '1px solid var(--line-2)', borderRadius: 3, background: 'var(--paper)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <p role="status" className="fh-mono" style={{ margin: 0, fontSize: 12, color: 'var(--ink-soft)' }}>Thanks for reviewing Fonthead.</p>
+        <h3 id="fh-review-purpose-heading" ref={purposeHeadingRef} tabIndex={-1} style={{ fontSize: 16, margin: 0, color: 'var(--ink)' }}>What&apos;s this font for?</h3>
+        <p style={{ fontSize: 12, color: 'var(--ink-soft)', lineHeight: 1.5, margin: 0 }}>Optional — one tap, or skip.</p>
+        <div role="group" aria-labelledby="fh-review-purpose-heading" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {REVIEW_PURPOSES.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              className="fh-btn fh-btn--ghost"
+              disabled={savingPurpose}
+              onClick={() => choosePurpose(value)}
+              style={{ minHeight: 44 }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {purposeError && <p role="alert" style={{ color: 'var(--signal)', fontSize: 12, margin: 0 }}>{purposeError}</p>}
+        <div>
+          <button
+            type="button"
+            className="fh-btn fh-btn--ghost"
+            disabled={savingPurpose}
+            onClick={() => setPurposeStep('skipped')}
+            style={{ fontSize: 11.5, color: 'var(--ink-soft)' }}
+          >
+            Skip
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <form onSubmit={submit} aria-label="Review your font-making experience" style={{ marginTop: 18, padding: 16, border: '1px solid var(--line-2)', borderRadius: 3, background: 'var(--paper)', display: 'flex', flexDirection: 'column', gap: 12 }}>

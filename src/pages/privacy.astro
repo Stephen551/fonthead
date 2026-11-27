@@ -12,15 +12,15 @@ const sections = [
       'The maker runs on your device. Tracing your alphabet sheet, building the font, and compressing it all happen in your browser. Your source image and the font you build do not leave your computer unless you choose to publish, or choose to attach your sheet to a problem report.',
       'Usage counters described below do not include your sheet, font file, font name, or preview text.',
       'If you report a problem from the maker, the report includes your note, optional reply email, build settings, error message, and browser details. Your sheet is only included if you tick the box to attach a downscaled copy. Only the Fonthead team sees an attached sheet, and it is deleted once the report is closed or if you delete your account.',
-      'Your browser also saves a few local preferences on your device (such as light or dark theme, prompt-helper character sets, and whether you have already seen the maker tour, review prompt, or support card). Clearing browser storage resets them.',
+      "Your browser also saves a few local preferences on your device (such as light or dark theme, prompt-helper character sets, and whether you have already seen the maker tour, review prompt, or support card). It also remembers how you first got here: the name of the site that linked to us, the first page you opened, and any campaign tag on the link. We don't keep the full address of the page you came from. This is saved in your browser's storage and in a small cookie, and we only save it on our side if you create an account. Clearing browser storage and cookies resets all of it.",
     ],
   },
   {
     h: 'What we store',
     body: [
-      'With an account, we keep your email, display name, handle, optional bio and avatar, and the fonts you publish (their font files, social preview card, and details like the name, specimen word, and license). We also keep your votes and favorites so the site works.',
+      'With an account, we keep your email, display name, handle, optional bio and avatar, and the fonts you publish (their font files, social preview card, and details like the name, specimen word, and license). We also keep your votes and favorites so the site works. When you create an account, we save how you first got here (the site that linked to us, the first page you opened, and any campaign tag) so we can see where our members come from.',
       'Publishing also saves the original alphabet sheets used to build your font, including variation and accent sheets. These are stored privately and are not available on the public font page. The original files can include embedded image metadata (such as camera EXIF data). Deleting the font or your account removes its saved sheets.',
-      'If you send a maker review, we store your rating, optional review text, and whether you allowed public display. Reviews are private to the Fonthead team unless you separately give permission to show your rating and review anonymously on Fonthead. If you are signed in, the review is linked to your account for account deletion. Your sheet and font are not attached.',
+      'If you send a maker review, we store your rating, optional review text, and whether you allowed public display. If you answer the optional question about what the font is for, we store that choice too. Reviews are private to the Fonthead team unless you separately give permission to show your rating and review anonymously on Fonthead. If you are signed in, the review is linked to your account for account deletion. Your sheet and font are not attached.',
       'If you report a font or a maker for moderation, we store the report reason and, while your account exists, your account ID as the reporter.',
       'We do not collect more than we need to run the library.',
     ],
@@ -28,7 +28,7 @@ const sections = [
   {
     h: 'Signing in and email',
     body: [
-      'We use a session cookie to keep you signed in, and active session records store your sign-in time, IP address, and browser user-agent until you sign out, the session expires, or you delete your account.',
+      'We use a session cookie to keep you signed in, and active session records store your sign-in time, IP address, and browser user-agent until you sign out, the session expires, or you delete your account. A second cookie, fh_ft, holds the arrival details described above so we can save them if you create an account.',
       'If you sign in with Google, Google shares your email and name with us so we can create or link your account. We do not get your Google password, and we do not post anything to your Google account.',
       'Account confirmation links, password-reset links, support messages, and problem-report notifications are sent through Resend, our transactional email provider. If you leave an email address on the support form or a problem report, we only use it to write back to you.',
     ],
