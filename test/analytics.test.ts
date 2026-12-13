@@ -14,6 +14,7 @@ import {
   ANALYTICS_EXCLUDE_KEY,
   ANALYTICS_SESSION_KEY,
   SESSION_TIMEOUT_MS,
+  handleTrackFunnel,
   isAnalyticsExcluded,
   normalizeSessionFirstPage,
   normalizeSessionReferrer,
@@ -21,6 +22,7 @@ import {
   resolveAnalyticsSession,
   sanitizeSessionReferrer,
   setAnalyticsExcluded,
+  syncAnalyticsExclusion,
   touchAnalyticsSession,
 } from '../src/lib/analytics-session';
 import {
@@ -438,6 +440,94 @@ describe('browser analytics session', () => {
     expect(localStorage.getItem(ANALYTICS_EXCLUDE_KEY)).toBeNull();
     expect(isAnalyticsExcluded()).toBe(false);
     expect(touchAnalyticsSession(3000)).not.toBeNull();
+  });
+
+  it('auto-sets the browser exclusion flag when a page loads with data-admin="true"', () => {
+    expect(touchAnalyticsSession(1000)).not.toBeNull();
+    expect(sessionStorage.getItem(ANALYTICS_SESSION_KEY)).toBeTruthy();
+
+    // Non-admin page load leaves the exclusion flag unset.
+    expect(syncAnalyticsExclusion(false)).toBe(false);
+    expect(localStorage.getItem(ANALYTICS_EXCLUDE_KEY)).toBeNull();
+
+    // Admin page load sets localStorage exclusion automatically and clears any session.
+    expect(syncAnalyticsExclusion(true)).toBe(true);
+    expect(localStorage.getItem(ANALYTICS_EXCLUDE_KEY)).toBe('1');
+    expect(sessionStorage.getItem(ANALYTICS_SESSION_KEY)).toBeNull();
+    expect(touchAnalyticsSession(2000)).toBeNull();
+  });
+
+  it('still increments funnel daily counter and returns ok when recordSessionEvent throws', async () => {
+    const funnelCounts = new Map<string, number>();
+    const mockDb = {
+      prepare: (sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          run: async () => {
+            if (sql.includes('INSERT INTO funnel')) {
+              const key = `${args[0]}|${args[1]}|${args[2]}`;
+              funnelCounts.set(key, (funnelCounts.get(key) ?? 0) + 1);
+            }
+            return { meta: { changes: 1 } };
+          },
+        }),
+      }),
+    } as unknown as D1Database;
+
+    const throwingAsync = vi.fn(async () => {
+      throw new Error('session store unavailable');
+    });
+    const throwingSync = vi.fn(() => {
+      throw new Error('sync session store crash');
+    });
+
+    const fixedNow = new Date('2026-12-13T18:00:00.000Z');
+    const res1 = await handleTrackFunnel(
+      {
+        event: 'build_ok',
+        meta: 'mono',
+        source: 'upload',
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        firstPage: '/ai-font-generator?utm_source=test',
+        referrer: 'direct',
+      },
+      {
+        db: mockDb,
+        rateLimitCheck: async () => true,
+        getAuthSession: async () => null,
+        isAdminEmail: () => false,
+        formatFailureMessage: (m) => m,
+        siteHostname: 'fonthead.dev',
+        now: fixedNow,
+        recordSession: throwingAsync,
+      },
+    );
+    expect(res1).toEqual({ ok: true });
+    expect(throwingAsync).toHaveBeenCalledTimes(1);
+    expect(funnelCounts.get('2026-12-13|build_ok|mono')).toBe(1);
+
+    const res2 = await handleTrackFunnel(
+      {
+        event: 'build_ok',
+        meta: 'mono',
+        source: 'upload',
+        sessionId: '11111111-1111-4111-8111-111111111111',
+        firstPage: '/ai-font-generator',
+        referrer: 'direct',
+      },
+      {
+        db: mockDb,
+        rateLimitCheck: async () => true,
+        getAuthSession: async () => null,
+        isAdminEmail: () => false,
+        formatFailureMessage: (m) => m,
+        siteHostname: 'fonthead.dev',
+        now: fixedNow,
+        recordSession: throwingSync,
+      },
+    );
+    expect(res2).toEqual({ ok: true });
+    expect(throwingSync).toHaveBeenCalledTimes(1);
+    expect(funnelCounts.get('2026-12-13|build_ok|mono')).toBe(2);
   });
 });
 

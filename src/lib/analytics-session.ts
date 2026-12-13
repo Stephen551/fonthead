@@ -267,6 +267,85 @@ export async function recordSessionEvent(opts: {
 }
 
 /**
+ * Core handler for the trackFunnel action. Writes the daily funnel counter
+ * (and optional build failure detail / signed-in member_activity) before
+ * updating the per-session store, and swallows errors so analytics can never
+ * fail a maker request.
+ */
+export async function handleTrackFunnel(
+  input: {
+    event: MakerFunnelEvent;
+    meta?: string;
+    source: 'upload' | 'sample' | 'unknown';
+    failure?: { kind: 'mono' | 'flat' | 'gradient'; message: string };
+    sessionId?: string;
+    firstPage?: string;
+    referrer?: string;
+  },
+  deps: {
+    db: D1Database;
+    rateLimitCheck: () => Promise<boolean>;
+    getAuthSession: () => Promise<{ user: { id: string; email: string } } | null>;
+    isAdminEmail: (email: string | null | undefined) => boolean;
+    formatFailureMessage: (message: string) => string;
+    siteHostname?: string;
+    now?: Date;
+    recordSession?: typeof recordSessionEvent;
+  },
+): Promise<{ ok: true }> {
+  try {
+    const fresh = await deps.rateLimitCheck();
+    if (!fresh) return { ok: true };
+    const nowIso = (deps.now ?? new Date()).toISOString();
+    const day = nowIso.slice(0, 10);
+    const counter = deps.db
+      .prepare(
+        'INSERT INTO funnel (day, event, meta, count) VALUES (?,?,?,1) ON CONFLICT(day, event, meta) DO UPDATE SET count = count + 1',
+      )
+      .bind(day, input.event, input.meta || '');
+    if (input.event === 'build_fail' && input.failure) {
+      await deps.db.batch([
+        counter,
+        deps.db
+          .prepare('INSERT INTO build_failures (kind, source, message) VALUES (?, ?, ?)')
+          .bind(input.failure.kind, input.source, deps.formatFailureMessage(input.failure.message)),
+      ]);
+    } else {
+      await counter.run();
+    }
+    const session = await deps.getAuthSession().catch(() => null);
+    // Keep the owner's testing out of member adoption, retention, and session counts.
+    const isAdminAccount = !!(session && deps.isAdminEmail(session.user.email));
+    if (session && !isAdminAccount && ['make_view', 'build_ok', 'build_fail', 'download'].includes(input.event)) {
+      await deps.db
+        .prepare(
+          `INSERT INTO member_activity (user_id, day, event, source, count) VALUES (?, ?, ?, ?, 1)
+           ON CONFLICT(user_id, day, event, source) DO UPDATE SET count = count + 1`,
+        )
+        .bind(session.user.id, day, input.event, input.source)
+        .run();
+    }
+    if (!isAdminAccount) {
+      const saveSession = deps.recordSession ?? recordSessionEvent;
+      await saveSession({
+        db: deps.db,
+        event: input.event,
+        sessionId: input.sessionId,
+        firstPage: input.firstPage,
+        referrer: input.referrer,
+        siteHostname: deps.siteHostname,
+        signedIn: !!session,
+        nowIso,
+        day,
+      });
+    }
+  } catch {
+    /* a lost count must never cost a user anything */
+  }
+  return { ok: true };
+}
+
+/**
  * Check whether this browser has opted out of analytics via the admin switch.
  * Fails open (false) if localStorage is unavailable or throws.
  */
@@ -277,6 +356,19 @@ export function isAnalyticsExcluded(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Automatically set the browser exclusion flag whenever a page loads with
+ * data-admin="true", so signed-in admin visits do not increment daily funnel
+ * totals while analytics_sessions skips them.
+ */
+export function syncAnalyticsExclusion(isAdmin: boolean): boolean {
+  if (isAdmin) {
+    setAnalyticsExcluded(true);
+    return true;
+  }
+  return isAnalyticsExcluded();
 }
 
 /**

@@ -267,7 +267,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
 </section>
 
 <script>
-  import { isAnalyticsExcluded, setAnalyticsExcluded } from '../lib/analytics-session';
+  import { setAnalyticsExcluded, syncAnalyticsExclusion } from '../lib/analytics-session';
 
   function wireExcludeSwitch() {
     const input = document.getElementById('fh-analytics-exclude') as HTMLInputElement | null;
@@ -278,7 +278,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
       input.setAttribute('aria-checked', String(on));
       state.textContent = on ? 'On (excluded)' : 'Off (recording)';
     };
-    render(isAnalyticsExcluded());
+    render(syncAnalyticsExclusion(document.body?.dataset.admin === 'true'));
     if (input.dataset.wired) return;
     input.dataset.wired = '1';
     input.addEventListener('change', () => {
