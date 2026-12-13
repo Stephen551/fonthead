@@ -5,6 +5,7 @@ import {
   SESSION_TIMEOUT_MS,
   normalizeSessionFirstPage,
   normalizeSessionReferrer,
+  recordSessionEvent,
   resolveAnalyticsSession,
   sanitizeSessionReferrer,
   touchAnalyticsSession,
@@ -342,5 +343,69 @@ describe('browser analytics session', () => {
       throw new DOMException('blocked', 'SecurityError');
     });
     expect(touchAnalyticsSession(3000)).toBeNull();
+  });
+
+  it('upserts session counters and counts events without a session ID separately', async () => {
+    const calls: { sql: string; args: unknown[] }[] = [];
+    const mockDb = (shouldThrow = false) => ({
+      prepare: (sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          run: async () => {
+            if (shouldThrow) throw new Error('d1 unavailable');
+            calls.push({ sql, args });
+            return { meta: { changes: 1 } };
+          },
+        }),
+      }),
+    }) as unknown as D1Database;
+
+    const ok = await recordSessionEvent({
+      db: mockDb(),
+      event: 'sheet_drop',
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      firstPage: '/ai-font-generator?x=1',
+      referrer: 'fonthead.dev',
+      siteHostname: 'fonthead.dev',
+      signedIn: false,
+      nowIso: '2026-12-13T18:00:00.000Z',
+      day: '2026-12-13',
+    });
+    expect(ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].sql).toContain('INSERT INTO analytics_sessions');
+    expect(calls[0].args).toEqual([
+      '11111111-1111-4111-8111-111111111111',
+      '2026-12-13T18:00:00.000Z',
+      '2026-12-13T18:00:00.000Z',
+      '/ai-font-generator',
+      'internal',
+      0,
+      0, 1, 0, 0, 0, 0, 0, 0,
+      '2026-12-13T18:00:00.000Z',
+      null,
+    ]);
+
+    const noId = await recordSessionEvent({
+      db: mockDb(),
+      event: 'download',
+      sessionId: undefined,
+      signedIn: false,
+      nowIso: '2026-12-13T18:01:00.000Z',
+      day: '2026-12-13',
+    });
+    expect(noId).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(calls[1].sql).toContain('INSERT INTO analytics_sessionless_events');
+    expect(calls[1].args).toEqual(['2026-12-13']);
+
+    // Swallows D1 errors so maker events never fail.
+    expect(await recordSessionEvent({
+      db: mockDb(true),
+      event: 'build_ok',
+      sessionId: '11111111-1111-4111-8111-111111111111',
+      signedIn: true,
+      nowIso: '2026-12-13T18:02:00.000Z',
+      day: '2026-12-13',
+    })).toBe(false);
   });
 });

@@ -162,6 +162,109 @@ export function resolveAnalyticsSession(input: {
   };
 }
 
+export type MakerFunnelEvent =
+  | 'make_view'
+  | 'sheet_drop'
+  | 'sample_try'
+  | 'grid_print'
+  | 'build_ok'
+  | 'build_fail'
+  | 'download'
+  | 'publish_ok';
+
+/**
+ * Update the per-session counter row in D1 alongside the daily funnel counter.
+ * Events arriving without a valid session ID increment analytics_sessionless_events.
+ * Never throws so analytics storage issues can never break the maker.
+ */
+export async function recordSessionEvent(opts: {
+  db: D1Database;
+  event: MakerFunnelEvent;
+  sessionId?: string | null;
+  firstPage?: string | null;
+  referrer?: string | null;
+  siteHostname?: string | null;
+  signedIn: boolean;
+  nowIso: string;
+  day: string;
+}): Promise<boolean> {
+  try {
+    if (!isValidSessionId(opts.sessionId)) {
+      await opts.db
+        .prepare(
+          `INSERT INTO analytics_sessionless_events (day, count) VALUES (?, 1)
+           ON CONFLICT(day) DO UPDATE SET count = count + 1`,
+        )
+        .bind(opts.day)
+        .run();
+      return false;
+    }
+
+    const firstPage = normalizeSessionFirstPage(opts.firstPage);
+    const referrer = sanitizeSessionReferrer(opts.referrer, opts.siteHostname);
+    const signedIn = opts.signedIn ? 1 : 0;
+    const count = (target: MakerFunnelEvent) => (opts.event === target ? 1 : 0);
+    const firstUploadAt = opts.event === 'sheet_drop' ? opts.nowIso : null;
+    const firstDownloadAt = opts.event === 'download' ? opts.nowIso : null;
+
+    await opts.db
+      .prepare(
+        `INSERT INTO analytics_sessions (
+           session_id, started_at, last_event_at, first_page, referrer, signed_in,
+           make_view_count, sheet_drop_count, sample_try_count, grid_print_count,
+           build_ok_count, build_fail_count, download_count, publish_ok_count,
+           first_upload_at, first_download_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(session_id) DO UPDATE SET
+           started_at = CASE WHEN excluded.started_at < analytics_sessions.started_at THEN excluded.started_at ELSE analytics_sessions.started_at END,
+           last_event_at = CASE WHEN excluded.last_event_at > analytics_sessions.last_event_at THEN excluded.last_event_at ELSE analytics_sessions.last_event_at END,
+           signed_in = CASE WHEN analytics_sessions.signed_in = 1 OR excluded.signed_in = 1 THEN 1 ELSE 0 END,
+           make_view_count = analytics_sessions.make_view_count + excluded.make_view_count,
+           sheet_drop_count = analytics_sessions.sheet_drop_count + excluded.sheet_drop_count,
+           sample_try_count = analytics_sessions.sample_try_count + excluded.sample_try_count,
+           grid_print_count = analytics_sessions.grid_print_count + excluded.grid_print_count,
+           build_ok_count = analytics_sessions.build_ok_count + excluded.build_ok_count,
+           build_fail_count = analytics_sessions.build_fail_count + excluded.build_fail_count,
+           download_count = analytics_sessions.download_count + excluded.download_count,
+           publish_ok_count = analytics_sessions.publish_ok_count + excluded.publish_ok_count,
+           first_upload_at = CASE
+             WHEN analytics_sessions.first_upload_at IS NULL THEN excluded.first_upload_at
+             WHEN excluded.first_upload_at IS NULL THEN analytics_sessions.first_upload_at
+             WHEN excluded.first_upload_at < analytics_sessions.first_upload_at THEN excluded.first_upload_at
+             ELSE analytics_sessions.first_upload_at
+           END,
+           first_download_at = CASE
+             WHEN analytics_sessions.first_download_at IS NULL THEN excluded.first_download_at
+             WHEN excluded.first_download_at IS NULL THEN analytics_sessions.first_download_at
+             WHEN excluded.first_download_at < analytics_sessions.first_download_at THEN excluded.first_download_at
+             ELSE analytics_sessions.first_download_at
+           END`,
+      )
+      .bind(
+        opts.sessionId,
+        opts.nowIso,
+        opts.nowIso,
+        firstPage,
+        referrer,
+        signedIn,
+        count('make_view'),
+        count('sheet_drop'),
+        count('sample_try'),
+        count('grid_print'),
+        count('build_ok'),
+        count('build_fail'),
+        count('download'),
+        count('publish_ok'),
+        firstUploadAt,
+        firstDownloadAt,
+      )
+      .run();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Read/create/refresh the visit session in sessionStorage.
  * Returns null if sessionStorage is unavailable or throws so events are sent
