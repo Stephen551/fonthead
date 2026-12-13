@@ -283,6 +283,9 @@ export const server = {
         .max(40)
         .regex(/^[\w+.-]*$/)
         .optional(),
+      sessionId: z.string().uuid().optional(),
+      firstPage: z.string().max(120).optional(),
+      referrer: z.string().max(120).optional(),
     }),
     handler: async ({ event, meta, source, failure }, ctx) => {
       try {

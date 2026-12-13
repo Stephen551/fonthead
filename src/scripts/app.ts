@@ -3,6 +3,7 @@
 // loading and the font-page size slider re-init on each navigation.
 import { actions } from 'astro:actions';
 import { syncFirstTouch } from '../lib/first-touch';
+import { touchAnalyticsSession } from '../lib/analytics-session';
 
 const signedIn = () => document.body.dataset.signedIn === 'true';
 const isAdmin = () => document.body.dataset.admin === 'true';
@@ -665,6 +666,7 @@ function wireThemeOnce() {
 
 function init() {
   syncFirstTouch(isAdmin());
+  touchAnalyticsSession();
   lazyFonts();
   wireSlider();
   wireHero();
@@ -678,6 +680,7 @@ function init() {
 // Capture first-touch immediately on initial document load before any View
 // Transitions navigation changes location or referrer.
 syncFirstTouch(isAdmin());
+touchAnalyticsSession();
 
 // fires on initial load and after every View Transitions navigation
 document.addEventListener('astro:page-load', init);

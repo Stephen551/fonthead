@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyticsWindow, summarizeFunnel, summarizeMembers, countChange } from '../src/lib/analytics';
 import {
+  ANALYTICS_SESSION_KEY,
+  SESSION_TIMEOUT_MS,
+  normalizeSessionFirstPage,
+  normalizeSessionReferrer,
+  resolveAnalyticsSession,
+  sanitizeSessionReferrer,
+  touchAnalyticsSession,
+} from '../src/lib/analytics-session';
+import {
   FIRST_TOUCH_COOKIE_NAME,
   FIRST_TOUCH_STORAGE_KEY,
   buildFirstTouch,
@@ -228,5 +237,110 @@ describe('member first-touch source tracking', () => {
       cookieHeader: validCookie,
       siteHostname: 'fonthead.dev',
     })).toBe(false);
+  });
+});
+
+describe('browser analytics session', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.clear();
+  });
+
+  it('normalizes referrer to hostname only, internal for own host, and direct when empty', () => {
+    expect(normalizeSessionReferrer('', 'fonthead.dev')).toBe('direct');
+    expect(normalizeSessionReferrer('   ', 'fonthead.dev')).toBe('direct');
+    expect(normalizeSessionReferrer('https://fonthead.dev/ai-font-generator?x=1', 'fonthead.dev')).toBe('internal');
+    expect(normalizeSessionReferrer('https://www.fonthead.dev/make', 'fonthead.dev')).toBe('internal');
+    expect(normalizeSessionReferrer('http://localhost:4321/ai-font-generator', 'localhost')).toBe('internal');
+    expect(normalizeSessionReferrer('https://News.Example.ORG:8443/post?q=secret#top', 'fonthead.dev')).toBe('news.example.org');
+    expect(normalizeSessionReferrer('javascript:alert(1)', 'fonthead.dev')).toBe('direct');
+    expect(normalizeSessionReferrer('not-a-url', 'fonthead.dev')).toBe('direct');
+
+    expect(sanitizeSessionReferrer('direct', 'fonthead.dev')).toBe('direct');
+    expect(sanitizeSessionReferrer('internal', 'fonthead.dev')).toBe('internal');
+    expect(sanitizeSessionReferrer('fonthead.dev', 'fonthead.dev')).toBe('internal');
+    expect(sanitizeSessionReferrer('Example.COM', 'fonthead.dev')).toBe('example.com');
+    expect(sanitizeSessionReferrer('https://evil.com/path', 'fonthead.dev')).toBe('direct');
+  });
+
+  it('normalizes first page path without query string or fragment', () => {
+    expect(normalizeSessionFirstPage('/ai-font-generator?utm=1#hero')).toBe('/ai-font-generator');
+    expect(normalizeSessionFirstPage('https://fonthead.dev/handwriting?a=b')).toBe('/handwriting');
+    expect(normalizeSessionFirstPage('')).toBe('/');
+    expect(normalizeSessionFirstPage('//evil.com')).toBe('/');
+  });
+
+  it('reuses session ID within 30 minutes and rotates ID, firstPage, and referrer after 30 minutes', () => {
+    const id1 = '11111111-1111-4111-8111-111111111111';
+    const id2 = '22222222-2222-4222-8222-222222222222';
+    const t0 = 1_700_000_000_000;
+
+    const first = resolveAnalyticsSession({
+      existingRaw: null,
+      pathname: '/ai-font-generator',
+      referrer: 'https://google.com/search?q=font',
+      hostname: 'fonthead.dev',
+      now: t0,
+      createId: () => id1,
+    });
+    expect(first).toEqual({
+      id: id1,
+      firstPage: '/ai-font-generator',
+      referrer: 'google.com',
+      lastEventAt: t0,
+    });
+
+    // Exactly 30 minutes later: still the same session, keeping original firstPage & referrer.
+    const atBoundary = resolveAnalyticsSession({
+      existingRaw: JSON.stringify(first),
+      pathname: '/make',
+      referrer: 'https://fonthead.dev/ai-font-generator',
+      hostname: 'fonthead.dev',
+      now: t0 + SESSION_TIMEOUT_MS,
+      createId: () => id2,
+    });
+    expect(atBoundary).toEqual({
+      id: id1,
+      firstPage: '/ai-font-generator',
+      referrer: 'google.com',
+      lastEventAt: t0 + SESSION_TIMEOUT_MS,
+    });
+
+    // 1 ms past 30 minutes: new session ID, reset firstPage and referrer.
+    const expired = resolveAnalyticsSession({
+      existingRaw: JSON.stringify(atBoundary),
+      pathname: '/make',
+      referrer: 'https://fonthead.dev/ai-font-generator',
+      hostname: 'fonthead.dev',
+      now: t0 + SESSION_TIMEOUT_MS + SESSION_TIMEOUT_MS + 1,
+      createId: () => id2,
+    });
+    expect(expired).toEqual({
+      id: id2,
+      firstPage: '/make',
+      referrer: 'internal',
+      lastEventAt: t0 + SESSION_TIMEOUT_MS * 2 + 1,
+    });
+  });
+
+  it('persists in sessionStorage and returns null cleanly if sessionStorage throws', () => {
+    window.history.replaceState({}, '', '/ai-font-generator?x=1');
+    const ctx1 = touchAnalyticsSession(1000);
+    expect(ctx1).toEqual({
+      sessionId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+      firstPage: '/ai-font-generator',
+      referrer: 'direct',
+    });
+    expect(sessionStorage.getItem(ANALYTICS_SESSION_KEY)).toBeTruthy();
+
+    window.history.replaceState({}, '', '/make');
+    const ctx2 = touchAnalyticsSession(2000);
+    expect(ctx2).toEqual(ctx1);
+
+    // When sessionStorage throws, returns null without throwing.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    expect(touchAnalyticsSession(3000)).toBeNull();
   });
 });
