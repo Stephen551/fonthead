@@ -1,4 +1,34 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+
+// Reads the local D1 the dev server writes to (as admin-analytics.spec does).
+function localQuery<T>(sql: string): T[] {
+  const out = execFileSync(
+    process.execPath,
+    ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute', 'DB', '--local', '--json', '--command', sql],
+    { encoding: 'utf8' },
+  );
+  const parsed = JSON.parse(out) as [{ results: T[] }];
+  return parsed[0]?.results ?? [];
+}
+
+type Payload = { event?: string; sessionId?: string; clientBuild?: string; sessionReason?: string };
+
+// Collect every trackFunnel payload the page sends.
+function collectPayloads(page: Page): Payload[] {
+  const payloads: Payload[] = [];
+  page.on('request', (req) => {
+    if (req.url().includes('/_actions/trackFunnel')) payloads.push(req.postDataJSON() as Payload);
+  });
+  return payloads;
+}
+
+// Sample sheet -> build -> download otf, the shortest full maker visit.
+async function sampleBuildDownload(page: Page) {
+  await page.getByRole('button', { name: 'try a sample sheet', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'download otf' })).toBeVisible({ timeout: 60_000 });
+  await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'download otf' }).click()]);
+}
 
 // Skip the maker onboarding modal so it does not block the flow.
 test.beforeEach(async ({ page }) => {
@@ -74,5 +104,71 @@ test('an uploaded sheet marks its build and download as upload activity', async 
   await expect.poll(() => payloads.some(p => p.event === 'download')).toBe(true);
   expect(payloads).toContainEqual(expect.objectContaining({ event: 'build_ok', source: 'upload' }));
   expect(payloads).toContainEqual(expect.objectContaining({ event: 'download', source: 'upload', meta: 'woff2' }));
-  for (const payload of payloads) expect(Object.keys(payload).every(key => ['event', 'source', 'meta', 'sessionId', 'firstPage', 'referrer'].includes(key))).toBe(true);
+  for (const payload of payloads) expect(Object.keys(payload).every(key => ['event', 'source', 'meta', 'sessionId', 'firstPage', 'referrer', 'clientBuild', 'sessionReason'].includes(key))).toBe(true);
+});
+
+// ADR 0088 (a): track() works out the session as each event is sent, so the
+// maker never depends on app.ts having started it, nor on a value from mount.
+test('every maker event carries a session ID even after the stored session is gone', async ({ page }) => {
+  test.setTimeout(120_000);
+  const payloads = collectPayloads(page);
+  await page.goto('/make');
+  await expect.poll(() => payloads.some((p) => p.event === 'make_view')).toBe(true);
+  // Wipe the stored session after the maker has mounted.
+  await page.evaluate(() => sessionStorage.removeItem('fh-analytics-session-v1'));
+  const fromMount = payloads.length;
+  await sampleBuildDownload(page);
+  await expect.poll(() => payloads.some((p) => p.event === 'download')).toBe(true);
+  for (const p of payloads) {
+    expect(p.sessionId, `${p.event} has a session ID`).toMatch(/^[0-9a-f-]{36}$/);
+    expect(p.clientBuild, `${p.event} has a clientBuild`).toBeTruthy();
+    expect(p.sessionReason).toBeUndefined();
+  }
+  // After the wipe, the events share the one new session the maker created itself.
+  const after = new Set(payloads.slice(fromMount).map((p) => p.sessionId));
+  expect(after.size).toBe(1);
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('fh-analytics-session-v1')!).id)).toBe([...after][0]);
+});
+
+// ADR 0088 (b): with sessionStorage unusable, the page keeps one in-memory ID,
+// so the visit still groups into one session row.
+test('a browser that blocks sessionStorage still groups its maker visit into one session', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.startsWith('http://localhost:'), 'Reads the local D1');
+  test.setTimeout(120_000);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('The operation is insecure.', 'SecurityError');
+      },
+    });
+  });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const payloads = collectPayloads(page);
+  await page.goto('/make');
+  await sampleBuildDownload(page);
+  await expect.poll(() => payloads.some((p) => p.event === 'download')).toBe(true);
+  expect(errors).toEqual([]);
+
+  const ids = new Set(payloads.map((p) => p.sessionId));
+  expect(ids.size).toBe(1);
+  const id = [...ids][0]!;
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  for (const p of payloads) {
+    expect(p.sessionReason, `${p.event} reason`).toBe('memory_fallback');
+    expect(p.clientBuild).toBeTruthy();
+  }
+  // Wait for the last event to land, then read the session row from D1.
+  await page.waitForTimeout(500);
+  const rows = localQuery<Record<string, number | string>>(
+    `SELECT make_view_count, sample_try_count, build_ok_count, download_count FROM analytics_sessions WHERE session_id = '${id}'`,
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toEqual(expect.objectContaining({
+    make_view_count: payloads.filter((p) => p.event === 'make_view').length,
+    sample_try_count: 1,
+    download_count: 1,
+  }));
+  expect(Number(rows[0].build_ok_count)).toBeGreaterThanOrEqual(1);
 });

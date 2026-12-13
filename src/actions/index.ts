@@ -287,6 +287,8 @@ export const server = {
       sessionId: z.string().uuid().optional(),
       firstPage: z.string().max(120).optional(),
       referrer: z.string().max(120).optional(),
+      clientBuild: z.string().max(40).regex(/^[\w.-]+$/).optional(),
+      sessionReason: z.enum(['storage_unavailable', 'memory_fallback', 'id_unavailable']).optional(),
     }),
     handler: async (input, ctx) => {
       const env = ctx.locals.runtime.env;
