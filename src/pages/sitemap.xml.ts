@@ -41,6 +41,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
   const entries: Entry[] = [
     { loc: `${origin}/`, lastmod: newest },
     { loc: `${origin}/make`, lastmod: null },
+    { loc: `${origin}/font-template`, lastmod: null },
     { loc: `${origin}/handwriting`, lastmod: null },
     { loc: `${origin}/image-to-font`, lastmod: null },
     { loc: `${origin}/ai-font-generator`, lastmod: null },
