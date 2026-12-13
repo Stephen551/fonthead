@@ -3,6 +3,7 @@
 // loading and the font-page size slider re-init on each navigation.
 import { actions } from 'astro:actions';
 import { syncFirstTouch } from '../lib/first-touch';
+import { isAnalyticsExcluded, syncAnalyticsExclusion, touchAnalyticsSession } from '../lib/analytics-session';
 
 const signedIn = () => document.body.dataset.signedIn === 'true';
 const isAdmin = () => document.body.dataset.admin === 'true';
@@ -234,7 +235,7 @@ function wireSocialOnce() {
     const editFont = t.closest('[data-edit-font]') as HTMLElement | null;
     // a font-page download: count it best-effort and let the download proceed
     const dl = t.closest('.fh-dl[data-font-id]') as HTMLElement | null;
-    if (dl?.dataset.fontId) actions.countDownload({ fontId: dl.dataset.fontId }).catch(() => {});
+    if (dl?.dataset.fontId && !isAnalyticsExcluded()) actions.countDownload({ fontId: dl.dataset.fontId }).catch(() => {});
     if (fav) {
       e.preventDefault();
       onFav(fav);
@@ -664,7 +665,10 @@ function wireThemeOnce() {
 }
 
 function init() {
-  syncFirstTouch(isAdmin());
+  const admin = isAdmin();
+  syncFirstTouch(admin);
+  syncAnalyticsExclusion(admin);
+  touchAnalyticsSession();
   lazyFonts();
   wireSlider();
   wireHero();
@@ -678,6 +682,8 @@ function init() {
 // Capture first-touch immediately on initial document load before any View
 // Transitions navigation changes location or referrer.
 syncFirstTouch(isAdmin());
+syncAnalyticsExclusion(isAdmin());
+touchAnalyticsSession();
 
 // fires on initial load and after every View Transitions navigation
 document.addEventListener('astro:page-load', init);

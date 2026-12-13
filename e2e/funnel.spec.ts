@@ -73,6 +73,6 @@ test('an uploaded sheet marks its build and download as upload activity', async 
   await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'download woff2', exact: true }).click()]);
   await expect.poll(() => payloads.some(p => p.event === 'download')).toBe(true);
   expect(payloads).toContainEqual(expect.objectContaining({ event: 'build_ok', source: 'upload' }));
-  expect(payloads).toContainEqual({ event: 'download', source: 'upload', meta: 'woff2' });
-  for (const payload of payloads) expect(Object.keys(payload).every(key => ['event', 'source', 'meta'].includes(key))).toBe(true);
+  expect(payloads).toContainEqual(expect.objectContaining({ event: 'download', source: 'upload', meta: 'woff2' }));
+  for (const payload of payloads) expect(Object.keys(payload).every(key => ['event', 'source', 'meta', 'sessionId', 'firstPage', 'referrer'].includes(key))).toBe(true);
 });

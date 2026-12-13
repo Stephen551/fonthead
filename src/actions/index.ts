@@ -15,6 +15,7 @@ import { mappingProblems } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
 import { parseBugContext, formatBugContext, hasBugSubstance, MIN_BUG_SHEET_BYTES, MAX_BUG_SHEET_BYTES } from '../lib/bugreport';
 import { submitMakerReview, setMakerReviewPurpose } from './reviews';
+import { handleTrackFunnel } from '../lib/analytics-session';
 
 // Soft ban: a suspended account can still sign in and browse, but every mutation
 // runs through here, so this one check makes the whole account read-only.
@@ -283,38 +284,27 @@ export const server = {
         .max(40)
         .regex(/^[\w+.-]*$/)
         .optional(),
+      sessionId: z.string().uuid().optional(),
+      firstPage: z.string().max(120).optional(),
+      referrer: z.string().max(120).optional(),
     }),
-    handler: async ({ event, meta, source, failure }, ctx) => {
+    handler: async (input, ctx) => {
+      const env = ctx.locals.runtime.env;
+      const ip = ctx.request.headers.get('cf-connecting-ip') || 'anon';
+      let siteHostname: string | undefined;
       try {
-        const env = ctx.locals.runtime.env;
-        const ip = ctx.request.headers.get('cf-connecting-ip') || 'anon';
-        const fresh = await rateLimit(env.SESSION, `fn:${ip}`, 240, 3600);
-        if (!fresh) return { ok: true };
-        const day = new Date().toISOString().slice(0, 10);
-        const counter = env.DB.prepare(
-          'INSERT INTO funnel (day, event, meta, count) VALUES (?,?,?,1) ON CONFLICT(day, event, meta) DO UPDATE SET count = count + 1',
-        ).bind(day, event, meta || '');
-        if (event === 'build_fail' && failure) {
-          await env.DB.batch([counter, env.DB.prepare(
-            'INSERT INTO build_failures (kind, source, message) VALUES (?, ?, ?)',
-          ).bind(failure.kind, source, buildFailureMessage(failure.message))]);
-        } else {
-          await counter.run();
-        }
-        if (['make_view', 'build_ok', 'build_fail', 'download'].includes(event)) {
-          const session = await createAuth(env).api.getSession({ headers: ctx.request.headers });
-          // Keep the owner's testing out of member adoption and retention counts.
-          if (session && !isAdminEmail(env.ADMIN_EMAILS, session.user.email)) {
-            await env.DB.prepare(
-              `INSERT INTO member_activity (user_id, day, event, source, count) VALUES (?, ?, ?, ?, 1)
-               ON CONFLICT(user_id, day, event, source) DO UPDATE SET count = count + 1`,
-            ).bind(session.user.id, day, event, source).run();
-          }
-        }
+        siteHostname = new URL(ctx.request.url).hostname;
       } catch {
-        /* a lost count must never cost a user anything */
+        /* ignore invalid request URL */
       }
-      return { ok: true };
+      return handleTrackFunnel(input, {
+        db: env.DB,
+        rateLimitCheck: () => rateLimit(env.SESSION, `fn:${ip}`, 240, 3600),
+        getAuthSession: () => createAuth(env).api.getSession({ headers: ctx.request.headers }),
+        isAdminEmail: (email) => isAdminEmail(env.ADMIN_EMAILS, email),
+        formatFailureMessage: buildFailureMessage,
+        siteHostname,
+      });
     },
   }),
 

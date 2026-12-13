@@ -50,3 +50,74 @@ export function summarizeMembers(members: { builds: number; downloads: number; f
     returning: members.filter(m => m.first_build && m.last_build && m.first_build < m.last_build).length,
   };
 }
+
+export type SessionRow = {
+  session_id: string;
+  started_at: string;
+  last_event_at: string;
+  first_page: string;
+  referrer: string;
+  signed_in: number;
+  make_view_count: number;
+  sheet_drop_count: number;
+  sample_try_count: number;
+  grid_print_count: number;
+  build_ok_count: number;
+  build_fail_count: number;
+  download_count: number;
+  publish_ok_count: number;
+  first_upload_at: string | null;
+  first_download_at: string | null;
+};
+
+/** Median upload count among sessions with at least 1 upload; null when none uploaded. */
+export function medianUploadsPerSession(uploadCounts: number[]): number | null {
+  const positive = uploadCounts.filter(n => n >= 1).sort((a, b) => a - b);
+  if (!positive.length) return null;
+  const mid = Math.floor(positive.length / 2);
+  return positive.length % 2 === 1 ? positive[mid] : (positive[mid - 1] + positive[mid]) / 2;
+}
+
+/** Fraction of all uploads coming from the top N sessions by upload count; null when total uploads is 0. */
+export function topNUploadShare(uploadCounts: number[], topN = 5): number | null {
+  const positive = uploadCounts.filter(n => n >= 1).sort((a, b) => b - a);
+  const total = positive.reduce((sum, n) => sum + n, 0);
+  if (!total) return null;
+  const topSum = positive.slice(0, topN).reduce((sum, n) => sum + n, 0);
+  return topSum / total;
+}
+
+export function minutesBetween(firstUploadAt: string | null, firstDownloadAt: string | null): number | null {
+  if (!firstUploadAt || !firstDownloadAt) return null;
+  const start = Date.parse(firstUploadAt);
+  const end = Date.parse(firstDownloadAt);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return (end - start) / 60_000;
+}
+
+export function formatUtcTimestamp(iso: string): string {
+  return iso.length >= 19 ? `${iso.slice(0, 10)} ${iso.slice(11, 19)}` : iso;
+}
+
+export function summarizeSessions(sessions: SessionRow[]) {
+  const uploadCounts = sessions.map(s => s.sheet_drop_count);
+  const byPage = new Map<string, { firstPage: string; sessions: number; withUpload: number; withDownload: number }>();
+  for (const s of sessions) {
+    const entry = byPage.get(s.first_page) ?? { firstPage: s.first_page, sessions: 0, withUpload: 0, withDownload: 0 };
+    entry.sessions += 1;
+    if (s.sheet_drop_count >= 1) entry.withUpload += 1;
+    if (s.download_count >= 1) entry.withDownload += 1;
+    byPage.set(s.first_page, entry);
+  }
+  const byFirstPage = [...byPage.values()].sort(
+    (a, b) => b.sessions - a.sessions || a.firstPage.localeCompare(b.firstPage),
+  );
+  return {
+    sessions: sessions.length,
+    withUpload: sessions.filter(s => s.sheet_drop_count >= 1).length,
+    withDownload: sessions.filter(s => s.download_count >= 1).length,
+    medianUploads: medianUploadsPerSession(uploadCounts),
+    top5UploadShare: topNUploadShare(uploadCounts, 5),
+    byFirstPage,
+  };
+}
