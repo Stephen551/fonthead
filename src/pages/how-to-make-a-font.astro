@@ -1,0 +1,760 @@
+---
+import Base from '../layouts/Base.astro';
+
+export const prerender = false;
+
+// "How to make a font": the hub for the three ways to get an alphabet sheet
+// (AI, handwriting, an image you already have), each linking to its own page.
+// The copy is the reviewed copy book verbatim, so headings keep the copy's
+// levels and no heading is restyled to uppercase: the live check matches
+// title, description, headings and body text exactly and in order. Step
+// numbers come from CSS counters so they stay out of the text. The drawings
+// reuse /ai-font-generator's (sheet, style chips, build stages); their labels
+// are part of the drawings, not the copy.
+
+// Rendered as the visible questions and, word for word, as the FAQPage JSON-LD.
+const faqs: { q: string; a: string }[] = [
+  {
+    q: 'Is it free to make a font?',
+    a: 'Yes. Making, downloading and publishing fonts on Fonthead is free. You can make a font for free and download it without an account. You only need an account to publish to the library.',
+  },
+  {
+    q: 'Do I need to know how to draw?',
+    a: 'No. Fonthead writes a prompt you can paste into ChatGPT or Gemini, and it draws the alphabet in the style you describe.',
+  },
+  {
+    q: 'Can I make a font on my phone?',
+    a: 'Yes. For a handwriting font, print the grid, fill it out by hand, then open the maker on your phone and photograph the finished sheet.',
+  },
+  {
+    q: 'Can I make a font from a logo or a single word?',
+    a: 'Not directly. The maker needs a full alphabet sheet. Describe the style of your logo, have AI draw the whole alphabet, then drop that sheet in.',
+  },
+  {
+    q: 'Does my image leave my computer?',
+    a: 'Not while you build or download. If you publish, the font is uploaded and its original alphabet sheets are saved privately.',
+  },
+];
+
+const title = 'How to Make a Font: 3 Free Ways · fonthead.dev';
+const description =
+  'How to make a font from an alphabet sheet: have AI draw it, write it by hand, or bring your own image. Free in your browser, no account needed.';
+
+const origin = Astro.url.origin;
+const canonical = `${origin}/how-to-make-a-font`;
+
+const breadcrumbSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+    { '@type': 'ListItem', position: 2, name: 'How to make a font', item: canonical },
+  ],
+};
+const faqSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqs.map((f) => ({
+    '@type': 'Question',
+    name: f.q,
+    acceptedAnswer: { '@type': 'Answer', text: f.a },
+  })),
+};
+
+// ---- drawing data (as on /ai-font-generator) ----
+
+// The STANDARD prompt's seven rows, as the generated sheet lays them out.
+const sheetRows = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789', '!?@#$%^&*()-_+=[]', '{};:\'",.<>/\\|'].map((r) => [...r]);
+const sheetRowLabels = ['capitals', '', 'lowercase', '', 'numbers', 'punctuation', ''];
+
+// The maker's sheet presets and starting looks, in the maker's order.
+const sheetStyles = ['standard', 'script', 'monoline', 'flat color', 'gradient color'];
+const looks = ['geometric sans', 'slab serif', 'marker hand', 'art deco', 'pixel', 'your own'];
+
+// A strip of the printed handwriting grid: the boxes the copy asks you to fill.
+const gridChars = [...'ABCDEFGabcdefg'];
+
+// The mono build stages, verbatim from the maker's readout.
+const stages = [
+  ['binarize', 'threshold · otsu adaptive'],
+  ['slice', 'rows · cells · baseline'],
+  ['trace', 'contours · vectorize'],
+  ['build', 'opentype · pack otf ttf woff2'],
+];
+
+// The traced "a" in the hero, as on /ai-font-generator.
+const K = 17.7;
+const outerNodes = [
+  [78, 36], [92, 36], [92, 100], [78, 100], [78, 89.2], [54, 100], [22, 68], [54, 36], [78, 46.8],
+  [54, 50], [72, 68], [54, 86], [36, 68],
+];
+const handles = [
+  [54 - K, 100, 54 + K, 100],
+  [22, 68 - K, 22, 68 + K],
+  [54 - K, 36, 54 + K, 36],
+];
+---
+
+<Base title={title} description={description} canonical={canonical} schema={[breadcrumbSchema, faqSchema]} active="make">
+  <div style="background:var(--paper);min-height:100vh;">
+    <!-- a section, not a header: the introduction stays in the extractable body -->
+    <section class="fh-pad htm-hero">
+      <div>
+        <h1 class="fh-mono" style="font-size:clamp(28px,5vw,42px);font-weight:700;letter-spacing:-.01em;margin:0 0 14px;max-width:18ch;line-height:1.15;">
+          How to make a font
+        </h1>
+        <p class="htm-lead">
+          To make a font, you need two things: every character drawn once, and a tool that turns those drawings into a file you can install. Fonthead is the tool. You bring the characters as a single image, called an alphabet sheet, and Fonthead traces it into a real font in your browser.
+        </p>
+        <p class="htm-lead">
+          Making and downloading a font is free, and you don't need an account. You don't need font design software either.
+        </p>
+        <p class="htm-lead">
+          There are three ways to get an alphabet sheet. Pick the one that fits what you have.
+        </p>
+        <a href="/make" data-astro-reload class="fh-btn">Open the font maker →</a>
+      </div>
+
+      <figure class="htm-flow" role="img" aria-label="An alphabet sheet is traced into vector outlines and built into OTF, TTF and WOFF2 font files.">
+        <div class="htm-flow-cell">
+          <div class="htm-sheet htm-sheet--thumb">
+            {sheetRows.slice(0, 5).map((row) => (
+              <div class="htm-sheet-row">{row.map((c) => <span>{c}</span>)}</div>
+            ))}
+          </div>
+          <span class="htm-flow-label">alphabet sheet</span>
+        </div>
+        <span class="htm-arrow"><span>trace</span></span>
+        <div class="htm-flow-cell">
+          <svg class="htm-glyph" viewBox="0 0 120 120" aria-hidden="true">
+            <path
+              class="htm-glyph-fill"
+              fill-rule="evenodd"
+              d="M78 36 H92 V100 H78 V89.2 A32 32 0 1 1 78 46.8 Z M54 50 A18 18 0 1 0 54 86 A18 18 0 1 0 54 50 Z"
+            />
+            {handles.map(([x1, y1, x2, y2]) => (
+              <g class="htm-handle">
+                <line x1={x1} y1={y1} x2={x2} y2={y2} />
+                <circle cx={x1} cy={y1} r="2.2" />
+                <circle cx={x2} cy={y2} r="2.2" />
+              </g>
+            ))}
+            {outerNodes.map(([x, y]) => <rect class="htm-node" x={x - 2.6} y={y - 2.6} width="5.2" height="5.2" />)}
+          </svg>
+          <span class="htm-flow-label">traced outline</span>
+        </div>
+        <span class="htm-arrow"><span>build</span></span>
+        <div class="htm-flow-cell">
+          <div class="htm-files htm-files--stack">
+            <span class="htm-file">.otf</span>
+            <span class="htm-file">.ttf</span>
+            <span class="htm-file">.woff2</span>
+          </div>
+          <span class="htm-flow-label">installable font</span>
+        </div>
+      </figure>
+    </section>
+
+    <section class="fh-pad htm-block">
+      <div class="htm-copy">
+        <h2 class="htm-h2">What an alphabet sheet is</h2>
+        <p class="htm-body">
+          An alphabet sheet is one image with your characters laid out in rows: capitals, lowercase letters and numbers. The maker separates the characters, traces each one and assembles them into a font you can preview, download and publish.
+        </p>
+        <p class="htm-body">
+          So the real answer to "how do you make a font?" is short. Get your alphabet onto one sheet, then let the maker do the rest.
+        </p>
+      </div>
+      <figure class="htm-fig" role="img" aria-label="An alphabet sheet: capitals, lowercase letters, numbers and punctuation in rows on one image.">
+        <figcaption class="htm-cap">one image · every character</figcaption>
+        <div class="htm-anatomy">
+          <div class="htm-sheet htm-sheet--full">
+            {sheetRows.map((row) => (
+              <div class="htm-sheet-row">{row.map((c) => <span>{c}</span>)}</div>
+            ))}
+          </div>
+          <div class="htm-anatomy-labels" aria-hidden="true">
+            {sheetRowLabels.map((l) => <span>{l}</span>)}
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="fh-pad htm-block">
+      <div class="htm-copy">
+        <h2 class="htm-h2">1. Have AI draw the alphabet</h2>
+        <p class="htm-body">
+          Use this when you have a style in mind and don't want to draw it yourself. It's the quickest way to create a font in a custom style.
+        </p>
+        <ol class="htm-steps">
+          <li>Pick a sheet style (standard, script, monoline, flat color or gradient color) and a starting look: geometric sans, slab serif, marker hand, art deco, pixel, or one you describe yourself.</li>
+          <li>Fonthead writes the prompt for you. Use it as is, edit it, or add your own style description.</li>
+          <li>Paste the prompt into ChatGPT or Gemini and save the alphabet it draws.</li>
+          <li>Drop that image into the maker.</li>
+        </ol>
+        <p class="htm-more"><a href="/ai-font-generator">See the AI font generator →</a></p>
+      </div>
+      <figure class="htm-fig" role="img" aria-label="The maker's sheet styles, with standard selected, the starting looks, and the prompt Fonthead writes.">
+        <figcaption class="htm-cap">style · prompt · chatgpt or gemini</figcaption>
+        <div class="htm-chips">
+          {sheetStyles.map((label, j) => (
+            <span class:list={['htm-chip', { 'is-on': j === 0 }]}>{label}</span>
+          ))}
+        </div>
+        <div class="htm-chips htm-chips--looks">
+          {looks.map((label, j) => (
+            <span class:list={['htm-chip', 'htm-chip--look', { 'is-on': j === 0, 'is-own': j === looks.length - 1 }]}>{label}</span>
+          ))}
+        </div>
+<pre class="htm-prompt">Hand-drawn alphabet sheet, 7 rows on white paper:
+Row 1: capitals A B C D E F G H I J K L M
+<span class="htm-dim">…</span>
+- Consistent letterform style throughout <mark>(geometric sans)</mark>
+<span class="htm-dim">…</span></pre>
+        <span class="htm-fakebtn">Copy the prompt</span>
+      </figure>
+    </section>
+
+    <section class="fh-pad htm-block">
+      <div class="htm-copy">
+        <h2 class="htm-h2">2. Write the alphabet by hand</h2>
+        <p class="htm-body">Use this when you want a font of your own handwriting or lettering.</p>
+        <ol class="htm-steps">
+          <li>Download the <a href="/grid.png" download="fonthead-grid.png">blank alphabet grid</a> and print it.</li>
+          <li>Fill each box with a dark pen: capitals, lowercase letters, digits and punctuation.</li>
+          <li>Photograph the page in good light, with the paper as flat as you can get it. You can also scan it. On a phone, you can open the maker and use your camera directly.</li>
+          <li>Drop the image into the maker.</li>
+        </ol>
+        <p class="htm-body">
+          The gray guides on the grid disappear when the sheet is traced, so only your writing becomes part of the font.
+        </p>
+        <p class="htm-more"><a href="/handwriting">See the handwriting steps →</a></p>
+      </div>
+      <figure class="htm-fig" role="img" aria-label="A strip of the printed grid filled in by hand, with gray guides, and the same letters after tracing, with the guides gone.">
+        <figcaption class="htm-cap">the printed grid · after tracing</figcaption>
+        <div class="htm-grid htm-grid--paper">
+          {gridChars.map((c) => <span class="htm-grid-cell"><span>{c}</span></span>)}
+        </div>
+        <div class="htm-grid-arrow"><span>trace</span></div>
+        <div class="htm-grid htm-grid--traced">
+          {gridChars.map((c) => <span class="htm-grid-cell"><span>{c}</span></span>)}
+        </div>
+      </figure>
+    </section>
+
+    <section class="fh-pad htm-block">
+      <div class="htm-copy">
+        <h2 class="htm-h2">3. Use an alphabet image you already have</h2>
+        <p class="htm-body">If you already have a full alphabet as one image, go straight to the maker and drop it in.</p>
+        <p class="htm-body">
+          The image has to be a full alphabet sheet. A photo of a single word, a logo or a sign isn't enough, because a font needs every letter. If that's what you have, describe the style and have AI draw the whole alphabet, as in the first way.
+        </p>
+        <p class="htm-more"><a href="/image-to-font">See image to font →</a></p>
+      </div>
+      <figure class="htm-fig" role="img" aria-label="A full alphabet sheet works in the maker. A single word, such as a sign that reads OPEN, does not.">
+        <figcaption class="htm-cap">what the maker can build from</figcaption>
+        <div class="htm-compare">
+          <div class="htm-compare-cell">
+            <div class="htm-sheet htm-sheet--small">
+              {sheetRows.slice(0, 5).map((row) => (
+                <div class="htm-sheet-row">{row.map((c) => <span>{c}</span>)}</div>
+              ))}
+            </div>
+            <span class="htm-verdict is-yes">✓ full alphabet</span>
+          </div>
+          <div class="htm-compare-cell">
+            <div class="htm-sign"><span>OPEN</span></div>
+            <span class="htm-verdict is-no">✕ one word</span>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="fh-pad htm-block">
+      <div class="htm-copy">
+        <h2 class="htm-h2">Drop, build, download</h2>
+        <p class="htm-body">
+          Whichever way you choose, you finish with the same three steps in the <a href="/make" data-astro-reload>font maker</a>.
+        </p>
+        <ol class="htm-steps">
+          <li><strong>Drop</strong> your alphabet sheet into the maker.</li>
+          <li><strong>Build.</strong> Fonthead traces each character and assembles a font you can preview.</li>
+          <li><strong>Download</strong> your font files.</li>
+        </ol>
+        <p class="htm-body">
+          Tracing and font assembly run in your browser. Your image isn't uploaded while you build or download.
+        </p>
+      </div>
+      <figure class="htm-fig" role="img" aria-label="The alphabet sheet dropped into the maker, which binarizes, slices, traces and builds it into OTF, TTF, WOFF2 and color font files.">
+        <figcaption class="htm-cap">drop · build · download</figcaption>
+        <div class="htm-drop">
+          <div class="htm-sheet htm-sheet--drop">
+            {sheetRows.slice(0, 5).map((row) => (
+              <div class="htm-sheet-row">{row.map((c) => <span>{c}</span>)}</div>
+            ))}
+          </div>
+          <span class="htm-drop-label">drop an alphabet sheet</span>
+        </div>
+        <div class="htm-term">
+          <span class="htm-term-head">build · fonthead maker</span>
+          {stages.map(([name, desc]) => (
+            <div class="htm-term-row">
+              <span class="htm-term-name">{name}</span>
+              <span class="htm-term-desc">{desc}</span>
+              <span class="htm-term-tick">✓</span>
+            </div>
+          ))}
+        </div>
+        <div class="htm-files">
+          <span class="htm-file">otf</span>
+          <span class="htm-file">ttf</span>
+          <span class="htm-file">woff2</span>
+          <span class="htm-file htm-file--color"><b>Aa</b> color (COLR)</span>
+        </div>
+      </figure>
+    </section>
+
+    <section class="fh-pad htm-row">
+      <h2 class="htm-h2">The files you get</h2>
+      <p class="htm-body">
+        Single-color fonts come out as OTF, TTF and WOFF2 files. Color fonts come out as COLR/CPAL OTF and WOFF2. They install like any other font. Each file is checked the way Windows checks fonts, so it opens and installs on Windows, macOS and Linux.
+      </p>
+    </section>
+
+    <section class="fh-pad htm-row">
+      <h2 class="htm-h2">Your font, your license</h2>
+      <div>
+        <p class="htm-body">
+          You can keep your font to yourself, or publish it to the Fonthead library. Publishing is free and needs an account. When you publish, you choose the license other people receive: the SIL Open Font License, CC0, or personal use only.
+        </p>
+        <p class="htm-body">Only publish lettering that is yours or that you have permission to use.</p>
+        <p class="htm-more"><a href="/licenses">Read about font licensing →</a></p>
+        <p class="htm-more"><a href="/">Browse the font library →</a></p>
+      </div>
+    </section>
+
+    <section class="fh-pad htm-faq">
+      <h2 class="htm-h2" style="margin-bottom:6px;">Questions</h2>
+      {faqs.map((f) => (
+        <div class="htm-qa">
+          <h3 class="htm-q">{f.q}</h3>
+          <p class="htm-answer">{f.a}</p>
+        </div>
+      ))}
+      <div style="padding:30px 0 16px;">
+        <a href="/make" data-astro-reload class="fh-btn">Make your font →</a>
+      </div>
+    </section>
+
+    <footer class="fh-pad" style="padding:26px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+      <div class="fh-mono" style="font-size:11px;color:var(--ink-faint);display:flex;gap:14px;flex-wrap:wrap;">
+        <a href="/" style="color:inherit;text-decoration:none;">&larr; the library</a>
+        <a href="/ai-font-generator" style="color:inherit;">ai font generator</a>
+        <a href="/handwriting" style="color:inherit;">handwriting</a>
+        <a href="/image-to-font" style="color:inherit;">image to font</a>
+        <a href="/faq" style="color:inherit;">faq</a>
+        <a href="/licenses" style="color:inherit;">licenses</a>
+        <a href="/support" style="color:inherit;">support</a>
+      </div>
+    </footer>
+  </div>
+</Base>
+
+<style>
+  /* inline prose links: the site's quiet underline */
+  .htm-body a,
+  .htm-steps a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  /* the copy's "See … →" lines: mono, ink, underlined on hover */
+  .htm-more { margin: 4px 0 0; }
+  .htm-more a {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid var(--line-3);
+    padding-bottom: 1px;
+  }
+  .htm-more a:hover { border-bottom-color: var(--ink); }
+
+  /* ---- hero: copy left, the one-drawing summary right ---- */
+  .htm-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
+    gap: 32px 48px;
+    align-items: center;
+    padding: 56px 0 40px;
+    border-bottom: 1px solid var(--line);
+  }
+  .htm-lead {
+    font-size: 15.5px;
+    color: var(--ink-soft);
+    line-height: 1.55;
+    margin: 0 0 14px;
+    max-width: 56ch;
+  }
+  .htm-lead:last-of-type { margin-bottom: 24px; }
+
+  .htm-flow {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    padding: 22px 18px 18px;
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+  }
+  .htm-flow-cell { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+  .htm-flow-label {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--ink-faint);
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+  .htm-arrow {
+    position: relative;
+    width: 34px;
+    height: 1px;
+    background: var(--line-3);
+    margin-bottom: 22px;
+  }
+  .htm-arrow::after {
+    content: '';
+    position: absolute;
+    right: -1px;
+    top: -3px;
+    border: 3.5px solid transparent;
+    border-left: 5px solid var(--line-3);
+    border-right: 0;
+  }
+  .htm-arrow span {
+    position: absolute;
+    left: 50%;
+    bottom: 6px;
+    transform: translateX(-50%);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--ink-faint);
+  }
+  .htm-glyph { width: 100%; max-width: 118px; aspect-ratio: 1; display: block; }
+  .htm-glyph-fill { fill: var(--paper-3); stroke: var(--ink); stroke-width: 1.4; }
+  .htm-handle line { stroke: var(--line-3); stroke-width: 1; }
+  .htm-handle circle { fill: var(--paper); stroke: var(--ink-faint); stroke-width: 1; }
+  .htm-node { fill: var(--paper); stroke: var(--ink); stroke-width: 1.2; }
+
+  /* ---- the alphabet sheet: paper keeps its light identity in both themes ---- */
+  .htm-sheet {
+    background: #fff;
+    color: #15140f;
+    border: 1px solid #ddd9cf;
+    border-radius: 2px;
+    box-shadow: 0 1px 0 rgba(21, 20, 15, .04), 0 6px 18px rgba(21, 20, 15, .07);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .htm-sheet-row { display: flex; justify-content: space-between; }
+  .htm-sheet-row span { flex: none; text-align: center; min-width: .55em; }
+  .htm-sheet--thumb {
+    width: 100%;
+    max-width: 118px;
+    aspect-ratio: 1;
+    justify-content: center;
+    padding: 8px 9px;
+    gap: 5px;
+    font-size: 6.5px;
+  }
+  .htm-sheet--full { flex: 1; min-width: 0; gap: 10px; padding: 14px 16px; font-size: 12px; }
+  .htm-sheet--small { width: 100%; max-width: 150px; aspect-ratio: 1; justify-content: center; padding: 9px 10px; gap: 6px; font-size: 7px; }
+  .htm-sheet--drop { width: 46%; max-width: 150px; padding: 9px 10px; gap: 5px; font-size: 7px; transform: rotate(-3deg); }
+
+  .htm-anatomy { display: flex; gap: 10px; align-items: stretch; }
+  .htm-anatomy-labels {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 14px 0;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ink-faint);
+    line-height: 12px;
+    min-width: 72px;
+  }
+  .htm-anatomy-labels span { height: 12px; }
+
+  /* ---- section headings and blocks ---- */
+  .htm-h2 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; line-height: 1.4; margin: 0; }
+  .htm-block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    gap: 24px 48px;
+    align-items: start;
+    max-width: 1080px;
+    padding: 40px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .htm-copy { display: flex; flex-direction: column; gap: 12px; }
+  .htm-copy .htm-h2 { margin-bottom: 2px; }
+  .htm-row {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    gap: 12px 40px;
+    align-items: start;
+    max-width: 1080px;
+    padding: 34px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .htm-row > div { display: flex; flex-direction: column; gap: 12px; }
+  .htm-body { font-size: 14px; color: var(--ink-soft); line-height: 1.6; margin: 0; max-width: 62ch; }
+  .htm-body strong, .htm-steps strong { font-weight: 600; color: var(--ink); }
+
+  /* numbered steps: numbers from a counter, so the copy stays the copy */
+  .htm-steps {
+    list-style: none;
+    margin: 2px 0;
+    padding: 0;
+    counter-reset: htm-step;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 62ch;
+  }
+  .htm-steps li {
+    counter-increment: htm-step;
+    position: relative;
+    padding-left: 34px;
+    font-size: 14px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+  .htm-steps li::before {
+    content: counter(htm-step, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 1px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--ink-faint);
+  }
+
+  .htm-fig {
+    margin: 0;
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 16px 18px 18px;
+    min-width: 0;
+  }
+  .htm-cap {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin-bottom: 14px;
+  }
+
+  /* 1 · style chips + prompt */
+  .htm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .htm-chips--looks { margin-bottom: 14px; }
+  .htm-chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-soft);
+    background: var(--paper);
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    padding: 4px 10px;
+  }
+  .htm-chip--look { border-radius: 2px; }
+  .htm-chip.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .htm-chip.is-own { border-style: dashed; border-color: var(--line-3); background: transparent; }
+  .htm-prompt {
+    margin: 0 0 12px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    background: var(--paper);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .htm-prompt mark { background: var(--paper-3); color: var(--ink); border-bottom: 1px dashed var(--ink-faint); padding: 0 1px; }
+  .htm-dim { color: var(--line-3); }
+  .htm-fakebtn {
+    display: inline-flex;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .04em;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 2px;
+    padding: 6px 11px;
+  }
+
+  /* 2 · the printed grid, then the same letters with the guides gone */
+  .htm-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    background: #fff;
+    color: #15140f;
+    border: 1px solid #ddd9cf;
+    border-radius: 2px;
+    box-shadow: 0 1px 0 rgba(21, 20, 15, .04), 0 6px 18px rgba(21, 20, 15, .07);
+  }
+  .htm-grid-cell {
+    position: relative;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    font-family: 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive;
+    font-size: 19px;
+    line-height: 1;
+  }
+  .htm-grid--paper .htm-grid-cell { border-right: 1px solid #c9c5bb; border-bottom: 1px solid #c9c5bb; }
+  .htm-grid--paper .htm-grid-cell:nth-child(7n) { border-right: 0; }
+  .htm-grid--paper .htm-grid-cell:nth-last-child(-n + 7) { border-bottom: 0; }
+  /* the gray baseline guide that the tracer drops */
+  .htm-grid--paper .htm-grid-cell::after {
+    content: '';
+    position: absolute;
+    left: 14%;
+    right: 14%;
+    bottom: 24%;
+    border-bottom: 1px dashed #c9c5bb;
+  }
+  .htm-grid-cell span { position: relative; z-index: 1; transform: translateY(-6%); }
+  .htm-grid-arrow {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0;
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--ink-faint);
+  }
+  .htm-grid-arrow span::after { content: ' ↓'; }
+
+  /* 3 · full alphabet vs one word */
+  .htm-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .htm-compare-cell { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .htm-sign {
+    width: 100%;
+    max-width: 150px;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    background: var(--paper-3);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+  }
+  .htm-sign span {
+    font-family: var(--sans);
+    font-weight: 800;
+    font-size: 26px;
+    letter-spacing: .08em;
+    color: var(--ink);
+    border: 2.5px solid var(--ink);
+    border-radius: 4px;
+    padding: 6px 12px;
+    transform: rotate(-4deg);
+  }
+  .htm-verdict { font-family: var(--mono); font-size: 11px; }
+  .htm-verdict.is-yes { color: var(--ink); }
+  .htm-verdict.is-no { color: var(--ink-faint); text-decoration: line-through; }
+
+  /* drop, build, download */
+  .htm-drop {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border: 1px dashed var(--line-3);
+    border-radius: 3px;
+    background: var(--paper-3);
+    padding: 14px 16px;
+  }
+  .htm-drop-label { font-family: var(--mono); font-size: 11px; color: var(--ink-soft); }
+  .htm-term {
+    margin-top: 10px;
+    background: var(--term);
+    border-radius: 3px;
+    padding: 11px 13px 9px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+  }
+  .htm-term-head {
+    display: block;
+    font-size: 9.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .62);
+    margin-bottom: 8px;
+  }
+  .htm-term-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; padding: 2px 0; }
+  .htm-term-name { color: #fff; }
+  .htm-term-desc { color: rgba(255, 255, 255, .55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .htm-term-tick { color: rgba(255, 255, 255, .7); }
+
+  .htm-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .htm-files--stack { flex-direction: column; margin: 0; width: 100%; max-width: 96px; }
+  .htm-file {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    padding: 5px 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .htm-files--stack .htm-file { justify-content: center; }
+  .htm-file--color b {
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 13px;
+    background: linear-gradient(120deg, #ff5a36, #6b5bd2);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* ---- questions ---- */
+  .htm-faq { max-width: 760px; padding: 34px 0 28px; }
+  .htm-qa { padding: 22px 0; border-bottom: 1px solid var(--line); }
+  .htm-q { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 7px; color: var(--ink); }
+  .htm-answer { font-size: 14px; color: var(--ink-soft); line-height: 1.6; margin: 0; max-width: 62ch; }
+
+  /* ---- narrower screens: drawings drop under their copy ---- */
+  @media (max-width: 900px) {
+    .htm-hero { grid-template-columns: minmax(0, 1fr); }
+    .htm-flow { max-width: 460px; }
+    .htm-block { grid-template-columns: minmax(0, 1fr); }
+    .htm-fig { max-width: 460px; }
+    .htm-row { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .htm-hero { padding-top: 40px; }
+    .htm-flow { padding: 18px 12px 14px; gap: 4px; }
+    .htm-arrow { width: 18px; }
+    .htm-arrow span { display: none; }
+    .htm-grid-cell { font-size: 15px; }
+    .htm-anatomy-labels { min-width: 0; font-size: 9px; }
+    .htm-term-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  }
+</style>
