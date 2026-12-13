@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { analyticsWindow, summarizeFunnel, summarizeMembers, countChange } from '../src/lib/analytics';
+import {
+  analyticsWindow,
+  summarizeFunnel,
+  summarizeMembers,
+  summarizeSessions,
+  medianUploadsPerSession,
+  topNUploadShare,
+  minutesBetween,
+  countChange,
+  type SessionRow,
+} from '../src/lib/analytics';
 import {
   ANALYTICS_EXCLUDE_KEY,
   ANALYTICS_SESSION_KEY,
@@ -428,5 +438,74 @@ describe('browser analytics session', () => {
     expect(localStorage.getItem(ANALYTICS_EXCLUDE_KEY)).toBeNull();
     expect(isAnalyticsExcluded()).toBe(false);
     expect(touchAnalyticsSession(3000)).not.toBeNull();
+  });
+});
+
+describe('session analytics summary', () => {
+  it('computes median uploads among sessions with at least 1 upload', () => {
+    expect(medianUploadsPerSession([])).toBeNull();
+    expect(medianUploadsPerSession([0, 0, 0])).toBeNull();
+    expect(medianUploadsPerSession([0, 3])).toBe(3);
+    expect(medianUploadsPerSession([0, 1, 9, 2])).toBe(2);
+    expect(medianUploadsPerSession([0, 1, 2, 3, 10])).toBe(2.5);
+    expect(medianUploadsPerSession([5, 1, 1, 2])).toBe(1.5);
+  });
+
+  it('computes the share of all uploads coming from the top 5 uploading sessions', () => {
+    expect(topNUploadShare([])).toBeNull();
+    expect(topNUploadShare([0, 0])).toBeNull();
+    // Fewer than 5 uploading sessions -> 100%
+    expect(topNUploadShare([0, 2, 3])).toBe(1);
+    // Exactly 5 uploading sessions -> 100%
+    expect(topNUploadShare([1, 2, 3, 4, 5])).toBe(1);
+    // More than 5 uploading sessions -> top 5 sum / total
+    // Top 5 of [10, 8, 6, 4, 2, 1, 1, 1, 1, 1] = 30; total = 35
+    expect(topNUploadShare([1, 10, 1, 8, 1, 6, 1, 4, 1, 2])).toBeCloseTo(30 / 35, 10);
+  });
+
+  it('computes minutes from first upload to first download and summarizes by first page sorted by sessions', () => {
+    expect(minutesBetween(null, '2026-12-13T12:05:00.000Z')).toBeNull();
+    expect(minutesBetween('2026-12-13T12:00:00.000Z', null)).toBeNull();
+    expect(minutesBetween('2026-12-13T12:05:00.000Z', '2026-12-13T12:00:00.000Z')).toBeNull();
+    expect(minutesBetween('2026-12-13T12:00:00.000Z', '2026-12-13T12:02:30.000Z')).toBeCloseTo(2.5, 10);
+
+    const makeSession = (over: Partial<SessionRow>): SessionRow => ({
+      session_id: crypto.randomUUID(),
+      started_at: '2026-12-13T12:00:00.000Z',
+      last_event_at: '2026-12-13T12:01:00.000Z',
+      first_page: '/make',
+      referrer: 'direct',
+      signed_in: 0,
+      make_view_count: 1,
+      sheet_drop_count: 0,
+      sample_try_count: 0,
+      grid_print_count: 0,
+      build_ok_count: 0,
+      build_fail_count: 0,
+      download_count: 0,
+      publish_ok_count: 0,
+      first_upload_at: null,
+      first_download_at: null,
+      ...over,
+    });
+
+    const summary = summarizeSessions([
+      makeSession({ first_page: '/make', sheet_drop_count: 0, download_count: 0 }),
+      makeSession({ first_page: '/ai-font-generator', sheet_drop_count: 2, download_count: 1 }),
+      makeSession({ first_page: '/ai-font-generator', sheet_drop_count: 4, download_count: 0 }),
+      makeSession({ first_page: '/handwriting', sheet_drop_count: 1, download_count: 1 }),
+      makeSession({ first_page: '/ai-font-generator', sheet_drop_count: 0, download_count: 0 }),
+    ]);
+
+    expect(summary.sessions).toBe(5);
+    expect(summary.withUpload).toBe(3);
+    expect(summary.withDownload).toBe(2);
+    expect(summary.medianUploads).toBe(2);
+    expect(summary.top5UploadShare).toBe(1);
+    expect(summary.byFirstPage).toEqual([
+      { firstPage: '/ai-font-generator', sessions: 3, withUpload: 2, withDownload: 1 },
+      { firstPage: '/handwriting', sessions: 1, withUpload: 1, withDownload: 1 },
+      { firstPage: '/make', sessions: 1, withUpload: 0, withDownload: 0 },
+    ]);
   });
 });

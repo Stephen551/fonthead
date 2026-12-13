@@ -1,10 +1,23 @@
 ---
-import { ANALYTICS_EVENTS, ANALYTICS_LABELS, analyticsWindow, summarizeFunnel, summarizeMembers, countChange, type FunnelRow } from '../lib/analytics';
+import {
+  ANALYTICS_EVENTS,
+  ANALYTICS_LABELS,
+  analyticsWindow,
+  summarizeFunnel,
+  summarizeMembers,
+  summarizeSessions,
+  minutesBetween,
+  formatUtcTimestamp,
+  countChange,
+  type FunnelRow,
+  type SessionRow,
+} from '../lib/analytics';
 import { formatMemberSource } from '../lib/first-touch';
 
 // Rendered only inside the authenticated admin page, after its allowlist check.
 const env = Astro.locals.runtime.env;
 const range = analyticsWindow(Astro.url.searchParams.get('days'));
+const sessionsRange = analyticsWindow('30');
 type Member = {
   id: string; name: string; handle: string | null; last_day: string;
   builds: number; failures: number; downloads: number; sample_builds: number;
@@ -14,7 +27,7 @@ type Member = {
 const fontTypes = { mono: 'Monochrome', flat: 'Flat color', gradient: 'Gradient' };
 const sheetSources = { upload: 'Own sheet', sample: 'Sample sheet', unknown: 'Unknown' };
 type Failure = { created_at: string; kind: keyof typeof fontTypes; source: keyof typeof sheetSources; message: string };
-const [funnel, members, started, totals, topFonts, reviews, failures] = await Promise.all([
+const [funnel, members, started, totals, topFonts, reviews, failures, sessionsRes, sessionlessRes] = await Promise.all([
   env.DB.prepare('SELECT day, event, meta, count FROM funnel WHERE day BETWEEN ? AND ?').bind(range.previousStart, range.end).all<FunnelRow>(),
   env.DB.prepare(`SELECT u.id, u.name, u.handle, u.referrer_host, u.landing_path, u.utm_source, MAX(a.day) AS last_day,
     SUM(CASE WHEN a.event = 'build_ok' AND a.source = 'upload' THEN a.count ELSE 0 END) AS builds,
@@ -37,11 +50,24 @@ const [funnel, members, started, totals, topFonts, reviews, failures] = await Pr
   env.DB.prepare(`SELECT created_at, kind, source, message FROM build_failures
     WHERE created_at >= ? AND created_at < date(?, '+1 day')
     ORDER BY created_at DESC, id DESC LIMIT 50`).bind(range.start, range.end).all<Failure>(),
+  env.DB.prepare(`SELECT session_id, started_at, last_event_at, first_page, referrer, signed_in,
+    make_view_count, sheet_drop_count, sample_try_count, grid_print_count,
+    build_ok_count, build_fail_count, download_count, publish_ok_count,
+    first_upload_at, first_download_at
+    FROM analytics_sessions
+    WHERE started_at >= ? AND started_at < date(?, '+1 day')
+    ORDER BY started_at DESC, session_id DESC`).bind(sessionsRange.start, sessionsRange.end).all<SessionRow>().catch(() => ({ results: [] as SessionRow[] })),
+  env.DB.prepare(`SELECT COALESCE(SUM(count), 0) AS count
+    FROM analytics_sessionless_events
+    WHERE day BETWEEN ? AND ?`).bind(sessionsRange.start, sessionsRange.end).first<{ count: number }>().catch(() => ({ count: 0 })),
 ]);
 const stats = summarizeFunnel(funnel.results, range);
 const activity = members.results;
 const start = new Map(started.results.map(r => [r.feature, r.day]));
 const { builders, downloaders, returning } = summarizeMembers(activity);
+const sessionRows = sessionsRes.results;
+const sessionStats = summarizeSessions(sessionRows);
+const sessionlessCount = sessionlessRes?.count ?? 0;
 const metrics = ['make_view', 'build_ok', 'download', 'library_download'];
 const maxDaily = Math.max(1, ...stats.daily.map(d => (d.counts.build_ok ?? 0) + (d.counts.build_fail ?? 0)));
 const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort((a, b) => b[1] - a[1]);
@@ -154,6 +180,90 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
       </table>
     </div>
   </details>
+
+  <article class="panel sessions-panel" aria-labelledby="sessions-title">
+    <h3 id="sessions-title">Sessions, 30 days</h3>
+    <div class="session-metrics">
+      <p><strong class="fh-mono" data-sessions-total>{sessionStats.sessions.toLocaleString()}</strong> sessions</p>
+      <p><strong class="fh-mono" data-sessions-upload>{sessionStats.withUpload.toLocaleString()}</strong> sessions with at least 1 upload</p>
+      <p><strong class="fh-mono" data-sessions-download>{sessionStats.withDownload.toLocaleString()}</strong> sessions with at least 1 download</p>
+      <p><strong class="fh-mono" data-sessions-median>{sessionStats.medianUploads === null ? '—' : Number.isInteger(sessionStats.medianUploads) ? sessionStats.medianUploads : sessionStats.medianUploads.toFixed(1)}</strong> median uploads per uploading session</p>
+      <p><strong class="fh-mono" data-sessions-top5>{sessionStats.top5UploadShare === null ? '—' : `${Math.round(sessionStats.top5UploadShare * 100)}%`}</strong> of all uploads from top 5 sessions</p>
+    </div>
+
+    <h4 class="subheading">By first page</h4>
+    {sessionStats.byFirstPage.length ? (
+      <div class="table-scroll" tabindex="0" role="region" aria-label="By first page table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">First page</th>
+              <th scope="col">Sessions</th>
+              <th scope="col">Sessions with an upload</th>
+              <th scope="col">Sessions with a download</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sessionStats.byFirstPage.map(p => (
+              <tr>
+                <th scope="row">{p.firstPage}</th>
+                <td>{p.sessions}</td>
+                <td>{p.withUpload}</td>
+                <td>{p.withDownload}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    ) : <p class="empty">No sessions recorded in this period yet.</p>}
+
+    <h4 class="subheading">Sessions</h4>
+    {sessionRows.length ? (
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Sessions table">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Started (UTC)</th>
+              <th scope="col">First page</th>
+              <th scope="col">Came from</th>
+              <th scope="col">Sheet uploads</th>
+              <th scope="col">Sample tries</th>
+              <th scope="col">Successful builds</th>
+              <th scope="col">Failed builds</th>
+              <th scope="col">Maker downloads</th>
+              <th scope="col">Publishes</th>
+              <th scope="col">Minutes from first upload to first download</th>
+              <th scope="col">Signed in</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sessionRows.slice(0, 1000).map(s => {
+              const mins = minutesBetween(s.first_upload_at, s.first_download_at);
+              return (
+                <tr>
+                  <th scope="row" class="fh-mono">{formatUtcTimestamp(s.started_at)}</th>
+                  <td>{s.first_page}</td>
+                  <td>{s.referrer}</td>
+                  <td>{s.sheet_drop_count}</td>
+                  <td>{s.sample_try_count}</td>
+                  <td>{s.build_ok_count}</td>
+                  <td>{s.build_fail_count}</td>
+                  <td>{s.download_count}</td>
+                  <td>{s.publish_ok_count}</td>
+                  <td>{mins === null ? '' : mins.toFixed(1)}</td>
+                  <td>{s.signed_in ? 'yes' : 'no'}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {sessionRows.length > 1000 && <p>Showing the 1,000 newest sessions. Summary totals include all sessions.</p>}
+      </div>
+    ) : <p class="empty">No sessions recorded in this period yet.</p>}
+
+    <p class="note">Sessions recorded since {start.get('sessions') ?? '—'}. Earlier activity cannot be grouped.</p>
+    <p class="note">Events in this period with no session ID: <span class="fh-mono" data-sessionless-count>{sessionlessCount.toLocaleString()}</span>.</p>
+  </article>
 </section>
 
 <script>
@@ -190,6 +300,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
   .analytics { padding-top:28px; padding-bottom:32px; border-bottom:1px solid var(--line); }
   .analytics h2 { margin:0; font-size:23px; letter-spacing:-.02em; }
   .analytics h3 { margin:0 0 12px; font-size:14px; font-weight:600; }
+  .analytics h4 { margin:0 0 10px; font-size:13px; font-weight:600; }
   .analytics p { font-size:13px; color:var(--ink-soft); line-height:1.6; margin:8px 0; }
   .analytics .note { font-size:12px; }
   .analytics-heading { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:16px; margin-bottom:22px; }
@@ -227,6 +338,9 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
   .analytics .chart-caption { display:flex; justify-content:space-between; gap:8px; font-size:10px; flex-wrap:wrap; }
   .member-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin:18px 0; }
   .member-metrics strong { display:block; color:var(--ink); font-size:28px; }
+  .sessions-panel { margin-top:22px; }
+  .session-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px; margin:18px 0; }
+  .session-metrics strong { display:block; color:var(--ink); font-size:28px; }
   .failure-panel { margin-bottom:22px; }
   .failure-list { margin:0; padding:0; list-style:none; }
   .failure-list li { border-top:1px solid var(--line); padding:4px 0; }
@@ -240,6 +354,6 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
   .breakdowns { grid-template-columns:repeat(3,minmax(0,1fr)); }
   summary { cursor:pointer; font-size:14px; font-weight:600; }
   .empty { padding:16px 0; }
-  @media (max-width:900px) { .metrics,.member-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .analytics-columns { grid-template-columns:1fr; } }
+  @media (max-width:900px) { .metrics,.member-metrics,.session-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .analytics-columns { grid-template-columns:1fr; } }
   @media (max-width:480px) { .metric,.panel { padding:14px; } .metrics { gap:8px; } .analytics h2 { font-size:21px; } }
 </style>
