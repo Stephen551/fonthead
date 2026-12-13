@@ -16,6 +16,7 @@ export const GET: APIRoute = ({ url }) => {
 - [Handwriting](${o}/handwriting): turn your handwriting into a font, print the grid, write, photograph, build
 - [Image to font](${o}/image-to-font): turn an AI-generated alphabet image into a font, pick a style, generate the sheet in Gemini or ChatGPT, build
 - [AI font generator](${o}/ai-font-generator): make a free font with AI, ChatGPT or Gemini draws the alphabet from Fonthead's prompt, Fonthead builds the OTF, TTF, or WOFF2 font
+- [How to make a font](${o}/how-to-make-a-font): the three free ways to get an alphabet sheet (AI draws it, you write it by hand, or you bring an image) and how the maker turns it into a font
 - [Sign in](${o}/sign-in): an account holds your fonts, favorites, and what you publish
 - [Licenses](${o}/licenses): what OFL, CC0, and personal-use mean for a published font
 - [Terms](${o}/terms): acceptable use, what you agree to when you publish, moderation
