@@ -50,6 +50,12 @@ test('admin analytics separate member uploads, samples and admin testing', async
     await event(member, 'build_ok', 'upload');
     await event(member, 'build_fail', 'upload');
     await event(member, 'download', 'upload');
+    // A current client that could keep no session at all (ADR 0088). The bare
+    // events above send no clientBuild, so they are filed as old_client.
+    const gap = await anon.request.post('/_actions/trackFunnel', {
+      headers, data: { event: 'download', source: 'upload', clientBuild: 'e2e', sessionReason: 'storage_unavailable' },
+    });
+    expect(gap.ok()).toBe(true);
     // Exercise both sources anonymously, from the actual maker through D1.
     const maker = await anon.newPage();
     await maker.addInitScript(() => localStorage.setItem('fh-maker-tour-seen', '1'));
@@ -79,6 +85,15 @@ test('admin analytics separate member uploads, samples and admin testing', async
     await expect(failures.nth(0)).toContainText('could not read that image');
     await expect(failures.nth(1)).toContainText('Flat color · Sample sheet');
     await expect(failures.nth(1)).toContainText('sample sheet render failed');
+    // The no-session count is broken down by reason, and the parts add up to it.
+    const total = Number((await page.locator('[data-sessionless-count]').textContent())!.replace(/,/g, ''));
+    const parts = Object.fromEntries(await page.locator('[data-sessionless-reason]').evaluateAll(els =>
+      els.map(e => [e.getAttribute('data-sessionless-reason')!, Number(e.textContent!.replace(/,/g, ''))]))) as Record<string, number>;
+    expect(parts.old_client).toBeGreaterThanOrEqual(1);
+    expect(parts.storage_unavailable).toBeGreaterThanOrEqual(1);
+    expect(Object.values(parts).reduce((n, c) => n + c, 0)).toBe(total);
+    await expect(page.locator('[data-sessionless-reasons]')).toContainText('old client:');
+    await expect(page.locator('[data-memory-fallback-count]')).toBeVisible();
     const activity = page.getByRole('region', { name: 'Member activity table', exact: true });
     const row = activity.getByRole('row').filter({ hasText: memberName });
     await expect(row).toBeVisible();

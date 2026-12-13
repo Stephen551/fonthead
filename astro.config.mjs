@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
+import { execSync } from 'node:child_process';
 
 // Cache-bust token for the maker engine. The engine .js live at fixed /assets
 // URLs cached `immutable` for a year (see public/_headers), so a browser only
@@ -30,6 +31,17 @@ function engineVersion() {
   return h.digest('hex').slice(0, 12);
 }
 
+// The commit the client bundle is built from, sent with every maker event as
+// clientBuild (ADR 0088) so the admin page can tell stale cached clients from
+// current ones. Falls back to 'dev' outside a git checkout.
+function clientBuild() {
+  try {
+    return execSync('git rev-parse --short=12 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || 'dev';
+  } catch {
+    return 'dev';
+  }
+}
+
 // fonthead.dev — Astro 5 SSR on the Cloudflare Workers adapter.
 // Bindings (DB, FONTS, ASSETS) come from wrangler.jsonc and are reached at
 // request time via Astro.locals.runtime.env. platformProxy surfaces them in dev.
@@ -45,7 +57,8 @@ export default defineConfig({
   integrations: [react()],
   vite: {
     plugins: [tailwindcss()],
-    // Baked into the SSR bundle at build; make.astro reads it for the engine ?v=.
-    define: { __ENGINE_V__: JSON.stringify(engineVersion()) },
+    // Baked in at build: make.astro reads __ENGINE_V__ for the engine ?v=;
+    // analytics-session.ts reads __CLIENT_BUILD__.
+    define: { __ENGINE_V__: JSON.stringify(engineVersion()), __CLIENT_BUILD__: JSON.stringify(clientBuild()) },
   },
 });

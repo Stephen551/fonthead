@@ -14,7 +14,11 @@ import {
   ANALYTICS_EXCLUDE_KEY,
   ANALYTICS_SESSION_KEY,
   SESSION_TIMEOUT_MS,
+  analyticsEventFields,
+  classifySessionGap,
+  createSessionId,
   handleTrackFunnel,
+  resetMemorySessionForTests,
   isAnalyticsExcluded,
   normalizeSessionFirstPage,
   normalizeSessionReferrer,
@@ -410,9 +414,13 @@ describe('browser analytics session', () => {
       day: '2026-12-13',
     });
     expect(noId).toBe(false);
-    expect(calls).toHaveLength(2);
-    expect(calls[1].sql).toContain('INSERT INTO analytics_sessionless_events');
-    expect(calls[1].args).toEqual(['2026-12-13']);
+    // A payload with no clientBuild is an old client: filed by reason, then
+    // counted in the unchanged sessionless total.
+    expect(calls).toHaveLength(3);
+    expect(calls[1].sql).toContain('INSERT INTO analytics_session_reasons');
+    expect(calls[1].args).toEqual(['2026-12-13', 'old_client']);
+    expect(calls[2].sql).toContain('INSERT INTO analytics_sessionless_events');
+    expect(calls[2].args).toEqual(['2026-12-13']);
 
     // Swallows D1 errors so maker events never fail.
     expect(await recordSessionEvent({
@@ -528,6 +536,174 @@ describe('browser analytics session', () => {
     expect(res2).toEqual({ ok: true });
     expect(throwingSync).toHaveBeenCalledTimes(1);
     expect(funnelCounts.get('2026-12-13|build_ok|mono')).toBe(2);
+  });
+});
+
+// ADR 0088: maker events work out their session as they are sent, fall back to
+// an in-memory ID when sessionStorage is unusable, and report why they have no
+// stored session.
+describe('maker event session fields', () => {
+  const realStorage = Object.getOwnPropertyDescriptor(window, 'sessionStorage')!;
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    Object.defineProperty(window, 'sessionStorage', realStorage);
+    localStorage.clear();
+    sessionStorage.clear();
+    resetMemorySessionForTests();
+    window.history.replaceState({}, '', '/make');
+  });
+
+  const blockStorage = (how: 'missing' | 'null' | 'throws-on-access' | 'getItem-throws' | 'setItem-throws') => {
+    const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
+    if (how === 'missing') Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => undefined });
+    if (how === 'null') Object.defineProperty(window, 'sessionStorage', { configurable: true, get: () => null });
+    if (how === 'throws-on-access') Object.defineProperty(window, 'sessionStorage', { configurable: true, get: blocked });
+    if (how === 'getItem-throws') vi.spyOn(Storage.prototype, 'getItem').mockImplementation(blocked);
+    if (how === 'setItem-throws') vi.spyOn(Storage.prototype, 'setItem').mockImplementation(blocked);
+  };
+
+  it('(a) gives every event a session ID when the maker sends before any session exists', () => {
+    // Nothing has called touchAnalyticsSession(): app.ts has not run.
+    expect(sessionStorage.getItem(ANALYTICS_SESSION_KEY)).toBeNull();
+    const events = ['make_view', 'sample_try', 'build_ok', 'download'].map((_, i) => analyticsEventFields(1000 + i));
+    for (const f of events) {
+      expect(f.sessionId).toMatch(UUID);
+      expect(f.sessionReason).toBeUndefined();
+      expect(f.clientBuild).toBeTruthy();
+    }
+    expect(new Set(events.map((f) => f.sessionId)).size).toBe(1);
+    expect(JSON.parse(sessionStorage.getItem(ANALYTICS_SESSION_KEY)!).id).toBe(events[0].sessionId);
+  });
+
+  it('(a) reads the session at send time, never a value from mount', () => {
+    const atMount = analyticsEventFields(1000);
+    // The stored session is replaced after mount (a new visit after the idle
+    // timeout, or another tab of code clearing it): the next event follows it.
+    sessionStorage.removeItem(ANALYTICS_SESSION_KEY);
+    const later = analyticsEventFields(2000);
+    expect(later.sessionId).toMatch(UUID);
+    expect(later.sessionId).not.toBe(atMount.sessionId);
+    expect(JSON.parse(sessionStorage.getItem(ANALYTICS_SESSION_KEY)!).id).toBe(later.sessionId);
+    const idle = analyticsEventFields(2000 + SESSION_TIMEOUT_MS + 1);
+    expect(idle.sessionId).not.toBe(later.sessionId);
+  });
+
+  for (const how of ['missing', 'null', 'throws-on-access', 'getItem-throws', 'setItem-throws'] as const) {
+    it(`(b) uses one in-memory ID for the page when sessionStorage is ${how}`, () => {
+      window.history.replaceState({}, '', '/make?utm_source=x');
+      blockStorage(how);
+      const events = [0, 1, 2, 3].map((i) => analyticsEventFields(1000 + i));
+      for (const f of events) {
+        expect(f).toEqual({
+          clientBuild: expect.any(String),
+          sessionId: expect.stringMatching(UUID),
+          firstPage: '/make',
+          referrer: 'direct',
+          sessionReason: 'memory_fallback',
+        });
+      }
+      expect(new Set(events.map((f) => f.sessionId)).size).toBe(1);
+      // touchAnalyticsSession keeps its contract: no stored session, null.
+      expect(touchAnalyticsSession(5000)).toBeNull();
+    });
+  }
+
+  it('(b) reports storage_unavailable when neither storage nor an in-memory ID is possible', () => {
+    blockStorage('throws-on-access');
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockImplementation(() => { throw new Error('no'); });
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(() => { throw new Error('no'); });
+    expect(analyticsEventFields(1000)).toEqual({ clientBuild: expect.any(String), sessionReason: 'storage_unavailable' });
+  });
+
+  it('builds a v4 ID without crypto.randomUUID, and reports id_unavailable without any Web Crypto', () => {
+    const randomUUID = globalThis.crypto.randomUUID;
+    try {
+      Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: undefined });
+      expect(createSessionId()).toMatch(UUID);
+      const f = analyticsEventFields(1000);
+      expect(f.sessionId).toMatch(UUID);
+      expect(f.sessionReason).toBeUndefined();
+    } finally {
+      Object.defineProperty(globalThis.crypto, 'randomUUID', { configurable: true, value: randomUUID });
+    }
+    sessionStorage.clear();
+    vi.spyOn(globalThis.crypto, 'randomUUID').mockImplementation(() => { throw new Error('no'); });
+    vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation(() => { throw new Error('no'); });
+    expect(analyticsEventFields(2000)).toEqual({ clientBuild: expect.any(String), sessionReason: 'id_unavailable' });
+  });
+
+  it('sends nothing session-related for an excluded browser', () => {
+    localStorage.setItem(ANALYTICS_EXCLUDE_KEY, '1');
+    expect(analyticsEventFields(1000)).toEqual({ clientBuild: expect.any(String) });
+  });
+
+  it('(c) files a payload with no clientBuild as old_client', async () => {
+    expect(classifySessionGap({ hasSessionId: false })).toBe('old_client');
+    expect(classifySessionGap({ hasSessionId: false, sessionReason: 'storage_unavailable' })).toBe('old_client');
+    expect(classifySessionGap({ hasSessionId: false, clientBuild: 'abc123', sessionReason: 'storage_unavailable' })).toBe('storage_unavailable');
+    expect(classifySessionGap({ hasSessionId: false, clientBuild: 'abc123', sessionReason: 'id_unavailable' })).toBe('id_unavailable');
+    expect(classifySessionGap({ hasSessionId: false, clientBuild: 'abc123' })).toBe('unknown');
+    expect(classifySessionGap({ hasSessionId: true, clientBuild: 'abc123', sessionReason: 'memory_fallback' })).toBe('memory_fallback');
+    expect(classifySessionGap({ hasSessionId: true, clientBuild: 'abc123' })).toBeNull();
+    expect(classifySessionGap({ hasSessionId: true })).toBeNull();
+
+    // End to end through the action handler, as the old maker bundle sends it.
+    const writes: { sql: string; args: unknown[] }[] = [];
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          run: async () => { writes.push({ sql, args }); return { meta: { changes: 1 } }; },
+        }),
+      }),
+    } as unknown as Parameters<typeof recordSessionEvent>[0]['db'];
+    const deps = {
+      db,
+      rateLimitCheck: async () => true,
+      getAuthSession: async () => null,
+      isAdminEmail: () => false,
+      formatFailureMessage: (m: string) => m,
+      siteHostname: 'fonthead.dev',
+      now: new Date('2026-12-13T18:00:00.000Z'),
+    };
+    await handleTrackFunnel({ event: 'build_ok', meta: 'mono', source: 'upload' }, deps);
+    const reasons = writes.filter((w) => w.sql.includes('analytics_session_reasons'));
+    expect(reasons.map((w) => w.args)).toEqual([['2026-12-13', 'old_client']]);
+    expect(writes.filter((w) => w.sql.includes('analytics_sessionless_events'))).toHaveLength(1);
+    // The daily funnel counter is written exactly as before.
+    expect(writes.filter((w) => w.sql.includes('INSERT INTO funnel')).map((w) => w.args)).toEqual([['2026-12-13', 'build_ok', 'mono']]);
+
+    writes.length = 0;
+    await handleTrackFunnel({ event: 'download', meta: 'otf', source: 'upload', clientBuild: 'abc123', sessionReason: 'storage_unavailable' }, deps);
+    expect(writes.filter((w) => w.sql.includes('analytics_session_reasons')).map((w) => w.args)).toEqual([['2026-12-13', 'storage_unavailable']]);
+
+    writes.length = 0;
+    await handleTrackFunnel({
+      event: 'download', meta: 'otf', source: 'upload', clientBuild: 'abc123', sessionReason: 'memory_fallback',
+      sessionId: '33333333-3333-4333-8333-333333333333', firstPage: '/make', referrer: 'direct',
+    }, deps);
+    expect(writes.filter((w) => w.sql.includes('analytics_session_reasons')).map((w) => w.args)).toEqual([['2026-12-13', 'memory_fallback']]);
+    expect(writes.filter((w) => w.sql.includes('analytics_sessionless_events'))).toHaveLength(0);
+    expect(writes.filter((w) => w.sql.includes('INSERT INTO analytics_sessions'))).toHaveLength(1);
+  });
+
+  it('keeps counting the session when the reasons table is missing', async () => {
+    const writes: string[] = [];
+    const db = {
+      prepare: (sql: string) => ({
+        bind: () => ({
+          run: async () => {
+            if (sql.includes('analytics_session_reasons')) throw new Error('no such table: analytics_session_reasons');
+            writes.push(sql);
+            return { meta: { changes: 1 } };
+          },
+        }),
+      }),
+    } as unknown as Parameters<typeof recordSessionEvent>[0]['db'];
+    const ok = await recordSessionEvent({ db, event: 'download', signedIn: false, nowIso: '2026-12-13T18:00:00.000Z', day: '2026-12-13' });
+    expect(ok).toBe(false);
+    expect(writes.some((sql) => sql.includes('analytics_sessionless_events'))).toBe(true);
   });
 });
 

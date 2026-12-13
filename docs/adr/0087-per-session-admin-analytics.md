@@ -1,6 +1,6 @@
 # ADR 0087 — Per-session maker analytics and browser exclusion switch
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [ADR 0088](0088-session-reasons-and-memory-fallback.md), which adds an in-memory fallback and reports why events have no session.
 **Date:** 2026-12-13
 **Extends:** [ADR 0025](0025-anonymous-funnel-instrumentation.md), [ADR 0068](0068-admin-usage-and-member-adoption.md), [ADR 0086](0086-member-source-and-review-purpose.md)
 
@@ -36,7 +36,7 @@ Anonymous maker events carried no visit identifier, and while signed-in admin ac
 - **Converting `funnel` into a per-event log:** Unnecessary storage/query redesign and risks altering existing daily baseline queries.
 - **Estimating historical sessions from pre-existing daily `funnel` totals:** Would present guessed counts alongside measured ones.
 - **Using cookies or third-party analytics scripts:** Violates the site's zero-cookie, no-third-party requirement for maker analytics.
-- **Falling back to an in-memory session ID when `sessionStorage` is blocked:** Would silently fabricate per-page IDs instead of honestly counting storage-blocked events under "no session ID".
+- **Falling back to an in-memory session ID when `sessionStorage` is blocked:** Would silently fabricate per-page IDs instead of honestly counting storage-blocked events under "no session ID". *(Superseded by ADR 0088: the fallback now exists, and every event it groups is labelled `memory_fallback`.)*
 
 ## Consequences
 

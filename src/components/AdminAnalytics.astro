@@ -27,7 +27,7 @@ type Member = {
 const fontTypes = { mono: 'Monochrome', flat: 'Flat color', gradient: 'Gradient' };
 const sheetSources = { upload: 'Own sheet', sample: 'Sample sheet', unknown: 'Unknown' };
 type Failure = { created_at: string; kind: keyof typeof fontTypes; source: keyof typeof sheetSources; message: string };
-const [funnel, members, started, totals, topFonts, reviews, failures, sessionsRes, sessionlessRes] = await Promise.all([
+const [funnel, members, started, totals, topFonts, reviews, failures, sessionsRes, sessionlessRes, reasonsRes] = await Promise.all([
   env.DB.prepare('SELECT day, event, meta, count FROM funnel WHERE day BETWEEN ? AND ?').bind(range.previousStart, range.end).all<FunnelRow>(),
   env.DB.prepare(`SELECT u.id, u.name, u.handle, u.referrer_host, u.landing_path, u.utm_source, MAX(a.day) AS last_day,
     SUM(CASE WHEN a.event = 'build_ok' AND a.source = 'upload' THEN a.count ELSE 0 END) AS builds,
@@ -60,6 +60,10 @@ const [funnel, members, started, totals, topFonts, reviews, failures, sessionsRe
   env.DB.prepare(`SELECT COALESCE(SUM(count), 0) AS count
     FROM analytics_sessionless_events
     WHERE day BETWEEN ? AND ?`).bind(sessionsRange.start, sessionsRange.end).first<{ count: number }>().catch(() => ({ count: 0 })),
+  env.DB.prepare(`SELECT reason, COALESCE(SUM(count), 0) AS count
+    FROM analytics_session_reasons
+    WHERE day BETWEEN ? AND ?
+    GROUP BY reason`).bind(sessionsRange.start, sessionsRange.end).all<{ reason: string; count: number }>().catch(() => ({ results: [] as { reason: string; count: number }[] })),
 ]);
 const stats = summarizeFunnel(funnel.results, range);
 const activity = members.results;
@@ -68,6 +72,18 @@ const { builders, downloaders, returning } = summarizeMembers(activity);
 const sessionRows = sessionsRes.results;
 const sessionStats = summarizeSessions(sessionRows);
 const sessionlessCount = sessionlessRes?.count ?? 0;
+// Why events had no session ID (ADR 0088). Counts from before the reasons
+// table existed have no reason, so they are shown as "not broken down".
+const reasonCounts = new Map<string, number>(reasonsRes.results.map((r: { reason: string; count: number }) => [r.reason, Number(r.count)]));
+const gapLabels: [string, string][] = [
+  ['old_client', 'old client'],
+  ['storage_unavailable', 'storage unavailable'],
+  ['id_unavailable', 'ID unavailable'],
+  ['unknown', 'unknown'],
+];
+const gapParts = gapLabels.map(([reason, label]) => ({ reason, label, count: reasonCounts.get(reason) ?? 0 }));
+const unexplained = Math.max(0, sessionlessCount - gapParts.reduce((n, p) => n + p.count, 0));
+const memoryFallbackCount = reasonCounts.get('memory_fallback') ?? 0;
 const metrics = ['make_view', 'build_ok', 'download', 'library_download'];
 const maxDaily = Math.max(1, ...stats.daily.map(d => (d.counts.build_ok ?? 0) + (d.counts.build_fail ?? 0)));
 const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort((a, b) => b[1] - a[1]);
@@ -262,7 +278,12 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
     ) : <p class="empty">No sessions recorded in this period yet.</p>}
 
     <p class="note">Sessions recorded since {start.get('sessions') ?? '—'}. Earlier activity cannot be grouped.</p>
-    <p class="note">Events in this period with no session ID: <span class="fh-mono" data-sessionless-count>{sessionlessCount.toLocaleString()}</span>.</p>
+    <p class="note">Events in this period with no session ID: <span class="fh-mono" data-sessionless-count>{sessionlessCount.toLocaleString()}</span>{sessionlessCount > 0 && (
+      <span data-sessionless-reasons> ({[...gapParts.filter(p => p.count > 0), ...(unexplained > 0 ? [{ reason: 'not_broken_down', label: 'from before reasons were recorded', count: unexplained }] : [])].map((p, i) => (
+        <>{i > 0 && ', '}{p.label}: <span class="fh-mono" data-sessionless-reason={p.reason}>{p.count.toLocaleString()}</span></>
+      ))})</span>
+    )}.</p>
+    <p class="note">Events grouped by an in-memory session because the browser blocked sessionStorage: <span class="fh-mono" data-memory-fallback-count>{memoryFallbackCount.toLocaleString()}</span>.</p>
   </article>
 </section>
 

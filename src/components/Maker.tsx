@@ -45,7 +45,7 @@ import {
 } from '../lib/maker';
 import { dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, variationRowPlan } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
-import { syncAnalyticsExclusion, touchAnalyticsSession } from '../lib/analytics-session';
+import { analyticsEventFields, syncAnalyticsExclusion } from '../lib/analytics-session';
 import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
@@ -113,11 +113,9 @@ function track(
   failure?: { kind: Kind; message: string },
 ) {
   if (syncAnalyticsExclusion(document.body?.dataset.admin === 'true')) return;
-  const session = touchAnalyticsSession();
-  const payload = session
-    ? { event, meta, source, failure, sessionId: session.sessionId, firstPage: session.firstPage, referrer: session.referrer }
-    : { event, meta, source, failure };
-  actions.trackFunnel(payload).catch(() => {});
+  // Session fields are worked out now, as this event is sent: never from a
+  // value captured at mount, never relying on app.ts having run first.
+  actions.trackFunnel({ event, meta, source, failure, ...analyticsEventFields() }).catch(() => {});
 }
 
 export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
