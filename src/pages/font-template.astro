@@ -1,0 +1,667 @@
+---
+import Base from '../layouts/Base.astro';
+
+export const prerender = false;
+
+// "Font template": the two templates for an alphabet sheet, the printable
+// grid (/grid.png) and the AI prompt, each linking to its own page. The copy
+// is the reviewed copy book verbatim, so headings keep the copy's levels and
+// no heading is restyled to uppercase: the live check matches title,
+// description, headings and body text exactly and in order. Step numbers come
+// from CSS counters so they stay out of the text. The copy's seven-row sheet
+// renders as a drawn sheet whose text is the copy's code block, line for line.
+// The other drawings mirror the real grid.png and /ai-font-generator's.
+
+// Rendered as the visible questions and, word for word, as the FAQPage JSON-LD.
+const faqs: { q: string; a: string }[] = [
+  {
+    q: 'Does it cost anything?',
+    a: "No. Making, downloading and publishing fonts on Fonthead is free, and you don't need an account to make or download one. The prompt works with free ChatGPT and Gemini accounts.",
+  },
+  {
+    q: 'Which characters does the template cover?',
+    a: 'Capitals, lowercase letters, digits and punctuation.',
+  },
+  {
+    q: 'Do I have to fill in the grid by hand?',
+    a: "No. If you'd rather not write the letters yourself, have ChatGPT or Gemini draw the sheet from the Fonthead prompt.",
+  },
+  {
+    q: "Can I use an image that isn't an alphabet sheet?",
+    a: "No. The maker needs a full alphabet sheet. A photo of a single word, logo or sign doesn't give it a full set of characters to build from.",
+  },
+  {
+    q: 'Does my sheet get uploaded?',
+    a: 'Not while you build or download. Tracing and font assembly run in your browser. If you publish, the font is uploaded and its original alphabet sheets are saved privately.',
+  },
+];
+
+const title = 'Font Template: Printable Grid or AI Sheet · fonthead.dev';
+const description =
+  'Get a font template two ways: print the blank alphabet grid and fill it in by hand, or have AI draw the sheet from a prompt. Then turn it into a real font.';
+
+const origin = Astro.url.origin;
+const canonical = `${origin}/font-template`;
+
+const breadcrumbSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    { '@type': 'ListItem', position: 1, name: 'Home', item: `${origin}/` },
+    { '@type': 'ListItem', position: 2, name: 'Font template', item: canonical },
+  ],
+};
+const faqSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqs.map((f) => ({
+    '@type': 'Question',
+    name: f.q,
+    acceptedAnswer: { '@type': 'Answer', text: f.a },
+  })),
+};
+
+// The copy's seven-row sheet, exactly as the copy book's code block has it.
+const sheetLines = [
+  'A B C D E F G H I J K L M',
+  'N O P Q R S T U V W X Y Z',
+  'a b c d e f g h i j k l m',
+  'n o p q r s t u v w x y z',
+  '0 1 2 3 4 5 6 7 8 9',
+  '! ? @ # $ % ^ & * ( ) - _ + = [ ]',
+  '{ } ; : \' " , . < > / \\ |',
+];
+const sheetRowLabels = ['capitals', '', 'lowercase', '', 'digits', 'punctuation', ''];
+const thumbRows = sheetLines.slice(0, 5).map((l) => l.split(' '));
+
+// grid.png's rows, cut to a strip: the faint guide character in each box, and
+// the handwriting filled in over it (blank where the pen hasn't reached yet).
+const gridRows = [
+  { guide: [...'ABCDEFG'], ink: [...'ABCDE'] },
+  { guide: [...'abcdefg'], ink: [...'abc'] },
+  { guide: [...'0123456'], ink: [] as string[] },
+  { guide: [...".,!?:;'"], ink: [] as string[] },
+];
+
+// The maker's sheet presets and starting looks, in the maker's order.
+const sheetStyles = ['standard', 'script', 'monoline', 'flat color', 'gradient color'];
+const looks = ['geometric sans', 'slab serif', 'marker hand', 'art deco', 'pixel', 'your own'];
+
+// The mono build stages, verbatim from the maker's readout.
+const stages = [
+  ['binarize', 'threshold · otsu adaptive'],
+  ['slice', 'rows · cells · baseline'],
+  ['trace', 'contours · vectorize'],
+  ['build', 'opentype · pack otf ttf woff2'],
+];
+---
+
+<Base title={title} description={description} canonical={canonical} schema={[breadcrumbSchema, faqSchema]} active="make">
+  <div style="background:var(--paper);min-height:100vh;">
+    <!-- a section, not a header: the introduction stays in the extractable body -->
+    <section class="fh-pad ftp-hero">
+      <div>
+        <h1 class="fh-mono" style="font-size:clamp(28px,5vw,42px);font-weight:700;letter-spacing:-.01em;margin:0 0 14px;max-width:20ch;line-height:1.15;">
+          A font template you can print or generate
+        </h1>
+        <p class="ftp-lead">
+          A font template is one sheet with a place for every character. Fill it with your letters, drop it into the Fonthead maker, and it becomes a real, installable font.
+        </p>
+        <p class="ftp-lead">
+          Fonthead gives you two templates. Print the blank grid if you want to write the letters by hand. Use the prompt if you'd rather have AI draw them. Both do the same job: each one is a font creation template that lets the maker separate and trace every character.
+        </p>
+        <div class="ftp-ctas">
+          <a href="/grid.png" download="fonthead-grid.png" class="fh-btn">Download the blank grid</a>
+          <a href="/make" data-astro-reload class="fh-btn fh-btn--ghost">Open the font maker →</a>
+        </div>
+      </div>
+
+      <figure class="ftp-flow" role="img" aria-label="Two templates, the printed grid filled in by hand or an alphabet sheet drawn by AI, both become font files.">
+        <div class="ftp-flow-pair">
+          <div class="ftp-flow-cell">
+            <div class="ftp-thumb ftp-thumb--grid">
+              {gridRows.slice(0, 3).map((r) => (
+                <div class="ftp-thumb-row">
+                  {r.guide.slice(0, 5).map((g, i) => (
+                    <span><i>{g}</i>{r.ink[i] && <b>{r.ink[i]}</b>}</span>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <span class="ftp-flow-label">printed grid</span>
+          </div>
+          <span class="ftp-or">or</span>
+          <div class="ftp-flow-cell">
+            <div class="ftp-sheet ftp-sheet--thumb">
+              {thumbRows.map((row) => (
+                <div class="ftp-sheet-row">{row.map((c) => <span>{c}</span>)}</div>
+              ))}
+            </div>
+            <span class="ftp-flow-label">ai sheet</span>
+          </div>
+        </div>
+        <span class="ftp-arrow"><span>build</span></span>
+        <div class="ftp-flow-cell">
+          <div class="ftp-files ftp-files--stack">
+            <span class="ftp-file">.otf</span>
+            <span class="ftp-file">.ttf</span>
+            <span class="ftp-file">.woff2</span>
+          </div>
+          <span class="ftp-flow-label">installable font</span>
+        </div>
+      </figure>
+    </section>
+
+    <section class="fh-pad ftp-block">
+      <div class="ftp-copy">
+        <h2 class="ftp-h2">The printable font template</h2>
+        <p class="ftp-body">The blank font template is an alphabet grid. Download it, print it, and write one character in each box.</p>
+        <ul class="ftp-list">
+          <li>It has boxes for capitals, lowercase letters, digits and punctuation.</li>
+          <li>The gray guides help you place each character. They disappear when the sheet is traced, so only your writing becomes part of the font.</li>
+          <li>Fill each box with a dark pen.</li>
+        </ul>
+        <p class="ftp-body">
+          When the page is full, take a clear photo in good light with the paper as flat as possible, or scan it. If you open the maker on your phone, you can use your camera directly.
+        </p>
+        <p class="ftp-body">This is the handwriting font template. The full walkthrough is on the handwriting page.</p>
+        <p class="ftp-more"><a href="/handwriting">See the handwriting steps →</a></p>
+      </div>
+      <figure class="ftp-fig" role="img" aria-label="The printable grid: a box for each character with a faint guide letter and a dashed guide line, partly filled in by hand.">
+        <figcaption class="ftp-cap">grid.png · one character per box</figcaption>
+        <div class="ftp-grid">
+          {gridRows.map((r) => (
+            <div class="ftp-grid-row">
+              {r.guide.map((g, i) => (
+                <span class="ftp-grid-cell">
+                  <i>{g}</i>
+                  {r.ink[i] && <b>{r.ink[i]}</b>}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+        <span class="ftp-fig-link">capitals · lowercase · digits · punctuation</span>
+      </figure>
+    </section>
+
+    <section class="fh-pad ftp-block">
+      <div class="ftp-copy">
+        <h2 class="ftp-h2">The AI template: a prompt that draws the sheet</h2>
+        <p class="ftp-body">
+          Prefer not to print? Fonthead writes a prompt that asks ChatGPT or Gemini for a hand-drawn alphabet sheet, seven rows on white paper, in the style you choose.
+        </p>
+        <ol class="ftp-steps">
+          <li>Pick a sheet style (standard, script, monoline, flat color or gradient color) and a starting look: geometric sans, slab serif, marker hand, art deco, pixel, or one you describe yourself.</li>
+          <li>Use the prompt as is, edit it, or add your own style description.</li>
+          <li>Paste it into ChatGPT or Gemini and let it draw your alphabet sheet.</li>
+        </ol>
+        <p class="ftp-more"><a href="/ai-font-generator">Get the prompt →</a></p>
+      </div>
+      <figure class="ftp-fig" role="img" aria-label="The maker's sheet styles, with standard selected, the starting looks, and the prompt Fonthead writes.">
+        <figcaption class="ftp-cap">style · prompt · chatgpt or gemini</figcaption>
+        <div class="ftp-chips">
+          {sheetStyles.map((label, j) => (
+            <span class:list={['ftp-chip', { 'is-on': j === 0 }]}>{label}</span>
+          ))}
+        </div>
+        <div class="ftp-chips ftp-chips--looks">
+          {looks.map((label, j) => (
+            <span class:list={['ftp-chip', 'ftp-chip--look', { 'is-on': j === 0, 'is-own': j === looks.length - 1 }]}>{label}</span>
+          ))}
+        </div>
+<pre class="ftp-prompt">Hand-drawn alphabet sheet, 7 rows on white paper:
+Row 1: capitals A B C D E F G H I J K L M
+<span class="ftp-dim">…</span>
+- Pure BLACK ink on white background
+- Consistent letterform style throughout <mark>(geometric sans)</mark>
+- Wide horizontal spacing between letters
+<span class="ftp-dim">…</span></pre>
+        <span class="ftp-fakebtn">Copy the prompt</span>
+      </figure>
+    </section>
+
+    <section class="fh-pad ftp-block">
+      <div class="ftp-copy">
+        <h2 class="ftp-h2">What a finished font sheet looks like</h2>
+        <p class="ftp-body">The AI-drawn font template sheet has seven rows:</p>
+        <div class="ftp-anatomy">
+          <pre class="ftp-sheet ftp-sheet--full">{sheetLines.join('\n')}</pre>
+          <div class="ftp-anatomy-labels" aria-hidden="true">
+            {sheetRowLabels.map((l) => <span>{l}</span>)}
+          </div>
+        </div>
+        <p class="ftp-body">The prompt sets three rules, and they make each letter easier to trace:</p>
+        <ul class="ftp-list">
+          <li>black ink on a white background</li>
+          <li>one consistent style for every letter</li>
+          <li>wide spacing between letters</li>
+        </ul>
+        <p class="ftp-body">
+          Describe the style, not the layout. Add words like "bold", "rounded" or "brush" to the style, and leave the rows and spacing the way the prompt sets them up. If a letter comes out wrong, generate a new sheet and try again.
+        </p>
+      </div>
+    </section>
+
+    <section class="fh-pad ftp-row">
+      <h2 class="ftp-h2">Which template to use</h2>
+      <div>
+        <ul class="ftp-list">
+          <li><strong>Your own handwriting or lettering:</strong> print the blank grid.</li>
+          <li><strong>A style you can describe in words:</strong> use the AI prompt.</li>
+          <li><strong>A full alphabet you already have as one image:</strong> skip the template and go to <a href="/image-to-font">image to font</a>.</li>
+        </ul>
+        <p class="ftp-body">
+          A photo of a single word, a logo or a sign won't work, because it doesn't give the maker a full set of characters to build from.
+        </p>
+      </div>
+    </section>
+
+    <section class="fh-pad ftp-block">
+      <div class="ftp-copy">
+        <h2 class="ftp-h2">Turn your template into a font</h2>
+        <p class="ftp-body">
+          Drop the finished sheet into the font maker. Fonthead traces each character in your browser and builds your font files: OTF, TTF and WOFF2, plus color (COLR) fonts.
+        </p>
+        <p class="ftp-body">Making and downloading a font is free, and you don't need an account.</p>
+        <div><a href="/make" data-astro-reload class="fh-btn">Open the font maker →</a></div>
+      </div>
+      <figure class="ftp-fig" role="img" aria-label="The finished sheet dropped into the maker, which binarizes, slices, traces and builds it into OTF, TTF, WOFF2 and color font files.">
+        <figcaption class="ftp-cap">drop · build · download</figcaption>
+        <div class="ftp-drop">
+          <div class="ftp-sheet ftp-sheet--drop">
+            {thumbRows.map((row) => (
+              <div class="ftp-sheet-row">{row.map((c) => <span>{c}</span>)}</div>
+            ))}
+          </div>
+          <span class="ftp-drop-label">drop the finished sheet</span>
+        </div>
+        <div class="ftp-term">
+          <span class="ftp-term-head">build · fonthead maker</span>
+          {stages.map(([name, desc]) => (
+            <div class="ftp-term-row">
+              <span class="ftp-term-name">{name}</span>
+              <span class="ftp-term-desc">{desc}</span>
+              <span class="ftp-term-tick">✓</span>
+            </div>
+          ))}
+        </div>
+        <div class="ftp-files">
+          <span class="ftp-file">otf</span>
+          <span class="ftp-file">ttf</span>
+          <span class="ftp-file">woff2</span>
+          <span class="ftp-file ftp-file--color"><b>Aa</b> color (COLR)</span>
+        </div>
+      </figure>
+    </section>
+
+    <section class="fh-pad ftp-faq">
+      <h2 class="ftp-h2" style="margin-bottom:6px;">Questions</h2>
+      {faqs.map((f) => (
+        <div class="ftp-qa">
+          <h3 class="ftp-q">{f.q}</h3>
+          <p class="ftp-answer">{f.a}</p>
+        </div>
+      ))}
+    </section>
+
+    <footer class="fh-pad" style="padding:26px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+      <div class="fh-mono" style="font-size:11px;color:var(--ink-faint);display:flex;gap:14px;flex-wrap:wrap;">
+        <a href="/" style="color:inherit;text-decoration:none;">&larr; the library</a>
+        <a href="/handwriting" style="color:inherit;">handwriting</a>
+        <a href="/ai-font-generator" style="color:inherit;">ai font generator</a>
+        <a href="/image-to-font" style="color:inherit;">image to font</a>
+        <a href="/faq" style="color:inherit;">faq</a>
+        <a href="/licenses" style="color:inherit;">licenses</a>
+        <a href="/support" style="color:inherit;">support</a>
+      </div>
+    </footer>
+  </div>
+</Base>
+
+<style>
+  /* inline prose links: the site's quiet underline */
+  .ftp-body a,
+  .ftp-list a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  /* the copy's "See … →" lines: mono, ink, underlined */
+  .ftp-more { margin: 4px 0 0; }
+  .ftp-more a {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--ink);
+    text-decoration: none;
+    border-bottom: 1px solid var(--line-3);
+    padding-bottom: 1px;
+  }
+  .ftp-more a:hover { border-bottom-color: var(--ink); }
+
+  /* ---- hero ---- */
+  .ftp-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
+    gap: 32px 48px;
+    align-items: center;
+    padding: 56px 0 40px;
+    border-bottom: 1px solid var(--line);
+  }
+  .ftp-lead { font-size: 15.5px; color: var(--ink-soft); line-height: 1.55; margin: 0 0 14px; max-width: 56ch; }
+  .ftp-ctas { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+
+  .ftp-flow {
+    margin: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 96px);
+    align-items: center;
+    gap: 10px;
+    padding: 22px 18px 18px;
+    background: var(--paper-2);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+  }
+  .ftp-flow-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+  .ftp-flow-cell { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+  .ftp-flow-label { font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint); letter-spacing: .02em; white-space: nowrap; }
+  .ftp-or { font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint); margin-bottom: 22px; }
+  .ftp-arrow { position: relative; width: 30px; height: 1px; background: var(--line-3); margin-bottom: 22px; }
+  .ftp-arrow::after {
+    content: '';
+    position: absolute;
+    right: -1px;
+    top: -3px;
+    border: 3.5px solid transparent;
+    border-left: 5px solid var(--line-3);
+    border-right: 0;
+  }
+  .ftp-arrow span {
+    position: absolute;
+    left: 50%;
+    bottom: 6px;
+    transform: translateX(-50%);
+    font-family: var(--mono);
+    font-size: 9.5px;
+    color: var(--ink-faint);
+  }
+
+  /* paper keeps its light identity in both themes, like the maker's canvases */
+  .ftp-sheet,
+  .ftp-thumb,
+  .ftp-grid {
+    background: #fff;
+    color: #15140f;
+    border: 1px solid #ddd9cf;
+    border-radius: 2px;
+    box-shadow: 0 1px 0 rgba(21, 20, 15, .04), 0 6px 18px rgba(21, 20, 15, .07);
+  }
+  .ftp-sheet {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 12px;
+    line-height: 1;
+  }
+  .ftp-sheet-row { display: flex; justify-content: space-between; }
+  .ftp-sheet-row span { flex: none; text-align: center; min-width: .55em; }
+  .ftp-sheet--thumb { width: 100%; max-width: 110px; aspect-ratio: 1; justify-content: center; padding: 8px 9px; gap: 5px; font-size: 6.5px; }
+  .ftp-sheet--drop { width: 46%; max-width: 150px; padding: 9px 10px; gap: 5px; font-size: 7px; transform: rotate(-3deg); }
+  /* the copy's code block as a drawn sheet: the text is the copy's, line for line */
+  .ftp-sheet--full {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 16px 18px;
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 26px;
+    white-space: pre;
+    word-spacing: .55em;
+    overflow-x: auto;
+  }
+
+  .ftp-thumb { width: 100%; max-width: 110px; aspect-ratio: 1; display: flex; flex-direction: column; }
+  .ftp-thumb-row { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid #d6d2c8; }
+  .ftp-thumb-row:last-child { border-bottom: 0; }
+  .ftp-thumb-row span { position: relative; border-right: 1px solid #d6d2c8; }
+  .ftp-thumb-row span:last-child { border-right: 0; }
+  .ftp-thumb i { position: absolute; left: 2px; top: 1px; font: 500 5px/1 var(--sans); font-style: normal; color: #c3bfb5; }
+  .ftp-thumb b {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font: 400 12px/1 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive;
+  }
+
+  .ftp-anatomy { display: flex; gap: 10px; align-items: stretch; margin: 4px 0; max-width: 560px; }
+  .ftp-anatomy-labels {
+    display: flex;
+    flex-direction: column;
+    padding: 16px 0;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ink-faint);
+    min-width: 72px;
+  }
+  .ftp-anatomy-labels span { height: 26px; line-height: 26px; }
+
+  /* ---- headings and blocks ---- */
+  .ftp-h2 { font-size: 16px; font-weight: 600; letter-spacing: -.01em; line-height: 1.4; margin: 0; }
+  .ftp-block {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 420px);
+    gap: 24px 48px;
+    align-items: start;
+    max-width: 1080px;
+    padding: 40px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .ftp-copy { display: flex; flex-direction: column; gap: 12px; }
+  .ftp-copy .ftp-h2 { margin-bottom: 2px; }
+  .ftp-row {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    gap: 12px 40px;
+    align-items: start;
+    max-width: 1080px;
+    padding: 34px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .ftp-row > div { display: flex; flex-direction: column; gap: 12px; }
+  .ftp-body { font-size: 14px; color: var(--ink-soft); line-height: 1.6; margin: 0; max-width: 62ch; }
+
+  .ftp-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 62ch;
+  }
+  .ftp-list li { position: relative; padding-left: 20px; font-size: 14px; color: var(--ink-soft); line-height: 1.6; }
+  /* the bullet is an on-curve node, as on a traced outline */
+  .ftp-list li::before {
+    content: '';
+    position: absolute;
+    left: 1px;
+    top: .62em;
+    width: 5px;
+    height: 5px;
+    background: var(--paper);
+    border: 1.2px solid var(--ink);
+  }
+  .ftp-list strong { font-weight: 600; color: var(--ink); }
+
+  /* numbered steps: numbers from a counter, so the copy stays the copy */
+  .ftp-steps {
+    list-style: none;
+    margin: 2px 0;
+    padding: 0;
+    counter-reset: ftp-step;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 62ch;
+  }
+  .ftp-steps li { counter-increment: ftp-step; position: relative; padding-left: 34px; font-size: 14px; color: var(--ink-soft); line-height: 1.6; }
+  .ftp-steps li::before {
+    content: counter(ftp-step, decimal-leading-zero);
+    position: absolute;
+    left: 0;
+    top: 1px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--ink-faint);
+  }
+
+  .ftp-fig { margin: 0; background: var(--paper-2); border: 1px solid var(--line); border-radius: 3px; padding: 16px 18px 18px; min-width: 0; }
+  .ftp-cap {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: var(--ink-faint);
+    margin-bottom: 14px;
+  }
+
+  /* the printable grid, after grid.png */
+  .ftp-grid { display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+  .ftp-grid-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid #c9c5bb; }
+  .ftp-grid-cell { position: relative; aspect-ratio: 1; border-right: 1px solid #c9c5bb; }
+  .ftp-grid-cell:last-child { border-right: 0; }
+  .ftp-grid-cell::after { content: ''; position: absolute; left: 0; right: 0; top: 62%; border-bottom: 1px dashed #d6d2c8; }
+  .ftp-grid-cell i { position: absolute; left: 4px; top: 3px; font: 500 9px/1 var(--sans); font-style: normal; color: #bdb9af; }
+  .ftp-grid-cell b {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    padding-bottom: 8%;
+    font: 400 22px/1 'Segoe Print', 'Bradley Hand', 'Comic Sans MS', cursive;
+  }
+  .ftp-fig-link { display: inline-block; margin-top: 10px; font-family: var(--mono); font-size: 10.5px; color: var(--ink-faint); text-decoration: none; }
+
+  /* the AI template */
+  .ftp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .ftp-chips--looks { margin-bottom: 14px; }
+  .ftp-chip {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-soft);
+    background: var(--paper);
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    padding: 4px 10px;
+  }
+  .ftp-chip--look { border-radius: 2px; }
+  .ftp-chip.is-on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .ftp-chip.is-own { border-style: dashed; border-color: var(--line-3); background: transparent; }
+  .ftp-prompt {
+    margin: 0 0 12px;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+    background: var(--paper);
+    border: 1px solid var(--line-2);
+    border-radius: 3px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ftp-prompt mark { background: var(--paper-3); color: var(--ink); border-bottom: 1px dashed var(--ink-faint); padding: 0 1px; }
+  .ftp-dim { color: var(--line-3); }
+  .ftp-fakebtn {
+    display: inline-flex;
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .04em;
+    background: var(--ink);
+    color: var(--paper);
+    border-radius: 2px;
+    padding: 6px 11px;
+  }
+
+  /* drop, build, download */
+  .ftp-drop {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border: 1px dashed var(--line-3);
+    border-radius: 3px;
+    background: var(--paper-3);
+    padding: 14px 16px;
+  }
+  .ftp-drop-label { font-family: var(--mono); font-size: 11px; color: var(--ink-soft); }
+  .ftp-term { margin-top: 10px; background: var(--term); border-radius: 3px; padding: 11px 13px 9px; font-family: var(--mono); font-size: 10.5px; }
+  .ftp-term-head {
+    display: block;
+    font-size: 9.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, .62);
+    margin-bottom: 8px;
+  }
+  .ftp-term-row { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; gap: 8px; padding: 2px 0; }
+  .ftp-term-name { color: #fff; }
+  .ftp-term-desc { color: rgba(255, 255, 255, .55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ftp-term-tick { color: rgba(255, 255, 255, .7); }
+
+  .ftp-files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .ftp-files--stack { flex-direction: column; margin: 0; width: 100%; max-width: 96px; }
+  .ftp-file {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink);
+    background: var(--paper);
+    border: 1px solid var(--line-2);
+    border-radius: 2px;
+    padding: 5px 9px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ftp-files--stack .ftp-file { justify-content: center; }
+  .ftp-file--color b {
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 13px;
+    background: linear-gradient(120deg, #ff5a36, #6b5bd2);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* ---- questions ---- */
+  .ftp-faq { max-width: 760px; padding: 34px 0 40px; }
+  .ftp-qa { padding: 22px 0; border-bottom: 1px solid var(--line); }
+  .ftp-q { font-size: 15px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 7px; color: var(--ink); }
+  .ftp-answer { font-size: 14px; color: var(--ink-soft); line-height: 1.6; margin: 0; max-width: 62ch; }
+
+  @media (max-width: 900px) {
+    .ftp-hero { grid-template-columns: minmax(0, 1fr); }
+    .ftp-flow { max-width: 460px; }
+    .ftp-block { grid-template-columns: minmax(0, 1fr); }
+    .ftp-fig { max-width: 460px; }
+    .ftp-row { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .ftp-hero { padding-top: 40px; }
+    .ftp-flow { padding: 18px 12px 14px; gap: 6px; }
+    .ftp-arrow { width: 16px; }
+    .ftp-arrow span { display: none; }
+    .ftp-sheet--full { font-size: 12px; line-height: 22px; padding: 12px; word-spacing: .3em; }
+    .ftp-anatomy-labels { display: none; }
+    .ftp-grid-cell b { font-size: 17px; }
+    .ftp-term-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
+  }
+</style>
