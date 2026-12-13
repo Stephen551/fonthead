@@ -97,6 +97,7 @@ left out — they live in CLAUDE.md, not here.
 | [0084](0084-upload-guidance-and-sheet-advice.md) | Show what kind of sheet works above the drop area, and give plain advice when an upload looks like a screenshot, is tiny, or has touching letters | Accepted |
 | [0085](0085-strip-avatar-metadata.md) | Strip location and other metadata from avatars on the server, redraw them in the browser before upload, and a dry-run backfill script for stored avatars | Accepted |
 | [0086](0086-member-source-and-review-purpose.md) | Record first-touch member source once at account creation and ask one optional set-once purpose question after a maker review | Accepted |
+| [0087](0087-per-session-admin-analytics.md) | Group maker analytics by random sessionStorage session ID, store per-session counters in D1, add a browser exclusion switch, and show a 30-day Sessions panel in admin | Accepted |
 
 ## Format
 
