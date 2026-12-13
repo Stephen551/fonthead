@@ -1,4 +1,5 @@
 export const ANALYTICS_SESSION_KEY = 'fh-analytics-session-v1';
+export const ANALYTICS_EXCLUDE_KEY = 'fh-analytics-exclude';
 export const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 const MAX_HOST_LEN = 120;
@@ -266,12 +267,49 @@ export async function recordSessionEvent(opts: {
 }
 
 /**
+ * Check whether this browser has opted out of analytics via the admin switch.
+ * Fails open (false) if localStorage is unavailable or throws.
+ */
+export function isAnalyticsExcluded(): boolean {
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') return false;
+    return localStorage.getItem(ANALYTICS_EXCLUDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persist the owner browser exclusion flag in localStorage.
+ * Clears any stored analytics session when turning exclusion on.
+ */
+export function setAnalyticsExcluded(excluded: boolean): boolean {
+  try {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') return false;
+    if (excluded) {
+      localStorage.setItem(ANALYTICS_EXCLUDE_KEY, '1');
+      try {
+        sessionStorage.removeItem(ANALYTICS_SESSION_KEY);
+      } catch {
+        /* ignore sessionStorage errors */
+      }
+    } else {
+      localStorage.removeItem(ANALYTICS_EXCLUDE_KEY);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Read/create/refresh the visit session in sessionStorage.
- * Returns null if sessionStorage is unavailable or throws so events are sent
- * with no session ID and the maker never breaks.
+ * Returns null if excluded, or if sessionStorage is unavailable or throws,
+ * so events are sent with no session ID and the maker never breaks.
  */
 export function touchAnalyticsSession(now?: number): AnalyticsSessionContext | null {
   try {
+    if (isAnalyticsExcluded()) return null;
     if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return null;
     const existingRaw = sessionStorage.getItem(ANALYTICS_SESSION_KEY);
     const next = resolveAnalyticsSession({

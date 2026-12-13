@@ -45,7 +45,7 @@ import {
 } from '../lib/maker';
 import { dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, variationRowPlan } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
-import { touchAnalyticsSession } from '../lib/analytics-session';
+import { isAnalyticsExcluded, touchAnalyticsSession } from '../lib/analytics-session';
 import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
@@ -112,6 +112,7 @@ function track(
   source: 'upload' | 'sample' | 'unknown' = 'unknown',
   failure?: { kind: Kind; message: string },
 ) {
+  if (isAnalyticsExcluded()) return;
   const session = touchAnalyticsSession();
   const payload = session
     ? { event, meta, source, failure, sessionId: session.sessionId, firstPage: session.firstPage, referrer: session.referrer }

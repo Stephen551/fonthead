@@ -58,6 +58,14 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
     </nav>
   </div>
 
+  <div class="exclude-control">
+    <label class="exclude-switch" for="fh-analytics-exclude">
+      <input id="fh-analytics-exclude" type="checkbox" role="switch" {...({ switch: '' } as Record<string, string>)} />
+      <span>Exclude this browser from analytics</span>
+    </label>
+    <span id="fh-analytics-exclude-state" class="fh-mono exclude-state" aria-live="polite">Off (recording)</span>
+  </div>
+
   <div class="metrics">
     {metrics.map(event => <article class="metric">
       <h3>{ANALYTICS_LABELS[event]}</h3>
@@ -148,6 +156,36 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
   </details>
 </section>
 
+<script>
+  import { isAnalyticsExcluded, setAnalyticsExcluded } from '../lib/analytics-session';
+
+  function wireExcludeSwitch() {
+    const input = document.getElementById('fh-analytics-exclude') as HTMLInputElement | null;
+    const state = document.getElementById('fh-analytics-exclude-state');
+    if (!input || !state) return;
+    const render = (on: boolean) => {
+      input.checked = on;
+      input.setAttribute('aria-checked', String(on));
+      state.textContent = on ? 'On (excluded)' : 'Off (recording)';
+    };
+    render(isAnalyticsExcluded());
+    if (input.dataset.wired) return;
+    input.dataset.wired = '1';
+    input.addEventListener('change', () => {
+      const saved = setAnalyticsExcluded(input.checked);
+      if (!saved) {
+        render(false);
+        state.textContent = 'Unavailable (storage blocked)';
+        return;
+      }
+      render(input.checked);
+    });
+  }
+
+  wireExcludeSwitch();
+  document.addEventListener('astro:page-load', wireExcludeSwitch);
+</script>
+
 <style>
   .analytics { padding-top:28px; padding-bottom:32px; border-bottom:1px solid var(--line); }
   .analytics h2 { margin:0; font-size:23px; letter-spacing:-.02em; }
@@ -159,6 +197,14 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
   .periods a { padding:8px 12px; color:var(--ink); font-size:12px; border:1px solid var(--line-2); border-radius:3px; text-decoration:none; }
   .periods a[aria-current] { background:var(--ink); color:var(--paper); }
   .analytics :is(a,summary,[tabindex]):focus-visible { outline:2px solid var(--ink); outline-offset:4px; }
+  .exclude-control { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:12px 16px; margin-bottom:20px; border:1px solid var(--line-2); border-radius:4px; font-size:13px; }
+  .exclude-switch { display:inline-flex; align-items:center; gap:10px; cursor:pointer; color:var(--ink); }
+  .exclude-switch input[type="checkbox"] { appearance:none; -webkit-appearance:none; width:36px; height:20px; border:1px solid var(--line-2); border-radius:999px; background:var(--paper); position:relative; cursor:pointer; flex-shrink:0; margin:0; transition:background .15s, border-color .15s; }
+  .exclude-switch input[type="checkbox"]::before { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:var(--ink-soft); transition:transform .15s, background .15s; }
+  .exclude-switch input[type="checkbox"]:checked { background:var(--ink); border-color:var(--ink); }
+  .exclude-switch input[type="checkbox"]:checked::before { transform:translateX(16px); background:var(--paper); }
+  .exclude-switch input[type="checkbox"]:focus-visible { outline:2px solid var(--ink); outline-offset:3px; }
+  .exclude-state { font-size:12px; color:var(--ink-soft); }
   .metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }
   .metric, .panel { border:1px solid var(--line-2); border-radius:4px; padding:20px; min-width:0; }
   .metric strong { display:block; font-size:30px; font-weight:500; }

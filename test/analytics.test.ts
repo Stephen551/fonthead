@@ -1,13 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyticsWindow, summarizeFunnel, summarizeMembers, countChange } from '../src/lib/analytics';
 import {
+  ANALYTICS_EXCLUDE_KEY,
   ANALYTICS_SESSION_KEY,
   SESSION_TIMEOUT_MS,
+  isAnalyticsExcluded,
   normalizeSessionFirstPage,
   normalizeSessionReferrer,
   recordSessionEvent,
   resolveAnalyticsSession,
   sanitizeSessionReferrer,
+  setAnalyticsExcluded,
   touchAnalyticsSession,
 } from '../src/lib/analytics-session';
 import {
@@ -244,6 +247,7 @@ describe('member first-touch source tracking', () => {
 describe('browser analytics session', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    localStorage.clear();
     sessionStorage.clear();
   });
 
@@ -407,5 +411,22 @@ describe('browser analytics session', () => {
       nowIso: '2026-12-13T18:02:00.000Z',
       day: '2026-12-13',
     })).toBe(false);
+  });
+
+  it('toggles browser exclusion in localStorage and clears session storage when enabled', () => {
+    expect(isAnalyticsExcluded()).toBe(false);
+    expect(touchAnalyticsSession(1000)).not.toBeNull();
+    expect(sessionStorage.getItem(ANALYTICS_SESSION_KEY)).toBeTruthy();
+
+    expect(setAnalyticsExcluded(true)).toBe(true);
+    expect(localStorage.getItem(ANALYTICS_EXCLUDE_KEY)).toBe('1');
+    expect(isAnalyticsExcluded()).toBe(true);
+    expect(sessionStorage.getItem(ANALYTICS_SESSION_KEY)).toBeNull();
+    expect(touchAnalyticsSession(2000)).toBeNull();
+
+    expect(setAnalyticsExcluded(false)).toBe(true);
+    expect(localStorage.getItem(ANALYTICS_EXCLUDE_KEY)).toBeNull();
+    expect(isAnalyticsExcluded()).toBe(false);
+    expect(touchAnalyticsSession(3000)).not.toBeNull();
   });
 });

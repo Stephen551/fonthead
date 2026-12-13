@@ -3,7 +3,7 @@
 // loading and the font-page size slider re-init on each navigation.
 import { actions } from 'astro:actions';
 import { syncFirstTouch } from '../lib/first-touch';
-import { touchAnalyticsSession } from '../lib/analytics-session';
+import { isAnalyticsExcluded, touchAnalyticsSession } from '../lib/analytics-session';
 
 const signedIn = () => document.body.dataset.signedIn === 'true';
 const isAdmin = () => document.body.dataset.admin === 'true';
@@ -235,7 +235,7 @@ function wireSocialOnce() {
     const editFont = t.closest('[data-edit-font]') as HTMLElement | null;
     // a font-page download: count it best-effort and let the download proceed
     const dl = t.closest('.fh-dl[data-font-id]') as HTMLElement | null;
-    if (dl?.dataset.fontId) actions.countDownload({ fontId: dl.dataset.fontId }).catch(() => {});
+    if (dl?.dataset.fontId && !isAnalyticsExcluded()) actions.countDownload({ fontId: dl.dataset.fontId }).catch(() => {});
     if (fav) {
       e.preventDefault();
       onFav(fav);
