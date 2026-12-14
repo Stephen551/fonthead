@@ -71,3 +71,12 @@ test('the how-to-make-a-font page is in the sitemap', async ({ page }) => {
   const sitemap = await (await page.request.get('/sitemap.xml')).text();
   expect(sitemap).toContain('/how-to-make-a-font</loc>');
 });
+
+test('the how-to-make-a-font page is linked from the home footer and the other landing pages', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer').getByRole('link', { name: 'how to make a font', exact: true })).toHaveAttribute('href', '/how-to-make-a-font');
+  for (const from of ['/handwriting', '/image-to-font', '/ai-font-generator', '/font-template']) {
+    await page.goto(from);
+    await expect(page.locator('footer').locator('a[href="/how-to-make-a-font"]'), from).toHaveCount(1);
+  }
+});
