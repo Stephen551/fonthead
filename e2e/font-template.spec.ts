@@ -71,3 +71,12 @@ test('the font template page is in the sitemap', async ({ page }) => {
   const sitemap = await (await page.request.get('/sitemap.xml')).text();
   expect(sitemap).toContain('/font-template</loc>');
 });
+
+test('the font-template page is linked from the home footer and the other landing pages', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('footer').getByRole('link', { name: 'a font template', exact: true })).toHaveAttribute('href', '/font-template');
+  for (const from of ['/handwriting', '/image-to-font', '/ai-font-generator', '/how-to-make-a-font']) {
+    await page.goto(from);
+    await expect(page.locator('footer').locator('a[href="/font-template"]'), from).toHaveCount(1);
+  }
+});
