@@ -24,7 +24,7 @@ At the same time, the admin analytics dashboard had no visibility into how often
      2. `named >= BLANK_BUILD_MIN_NAMED` (26)
      3. `mappingProblems(lines, detectedRows)` returns exactly one problem, and it is `BLANK_CHAR_PROBLEM` (`"Replace each □ with the character shown in that cell."`). Repeats, spaces, non-BMP characters, and detected row-count mismatches still block.
 3. **Scope and maker UX (`src/components/Maker.tsx`):**
-   - **Mono single-sheet builds only.** Color builds, the accents supplement slot, and natural-variation slots keep today's behavior where any `□` blocks the build. Publishing remains blocked while `mappingErrors.length > 0`.
+   - **Mono single-sheet builds where the sheet reader's result was used only.** A per-sheet flag (`sheetUsedReader`) is set from `readerUsed` in `onFile` and cleared whenever a new sheet is loaded. Both automatic upload builds and the enabled `build without the blank characters` button require `blankBuildPlan(...).allowed && sheetUsedReader`. Position guesses (including short-row guesses), color builds, the accents supplement slot, and natural-variation slots keep today's behavior where any `□` holds the build, disables the `build with this mapping` button, and fires `blank_hold`. Publishing remains blocked while `mappingErrors.length > 0`.
    - **At upload (`onFile`):** If `blankBuildPlan` allows it, proceed with the build instead of holding.
    - **Action button:** When `blankBuildPlan` allows it, the button is enabled and reads `build without the blank characters`.
    - **Alert preserved:** The `"Replace each □ with the character shown in that cell."` `role="alert"` remains visible under `#maker-charset`.

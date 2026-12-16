@@ -241,6 +241,12 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const previewRef = useRef<{ face: FontFace; url: string } | null>(null);
   // the source sheet + detected geometry, drawn back so the user can confirm the cut
   const [sheet, setSheet] = useState<{ url: string; w: number; h: number; rawW: number; rawH: number; geom: SheetGeometry; signals: SheetSignals | null } | null>(null);
+  const [sheetUsedReader, setSheetUsedReader] = useState(false);
+  const sheetUsedReaderRef = useRef(false);
+  const updateSheetUsedReader = (used: boolean) => {
+    sheetUsedReaderRef.current = used;
+    setSheetUsedReader(used);
+  };
   // small render of the built-in sample sheet, shown in the "what works" hint
   const [sampleThumb, setSampleThumb] = useState('');
   const sheetImgRef = useRef<HTMLImageElement | ImageBitmap | null>(null);
@@ -256,7 +262,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const mappingErrors = mappingProblems(parsedCharset, detectedRowsForMapping);
   const hasVariation = !isColor && naturalVariation && variationNames.some(Boolean);
   const hasSupplement = !isColor && !!supplementName;
-  const currentBlankPlan = !isColor && !hasVariation && !hasSupplement
+  const currentBlankPlan = !isColor && !hasVariation && !hasSupplement && sheetUsedReader
     ? blankBuildPlan(parsedCharset, detectedRowsForMapping)
     : { allowed: false, named: 0, blank: 0 };
   const mappingChanged = kind !== builtKindRef.current || JSON.stringify(parsedCharset) !== JSON.stringify(builtRowsRef.current);
@@ -476,7 +482,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     let useSupplement = !isColor && !!supplementImgRef.current;
     const useVariationAtStart = !isColor && naturalVariationRef.current && variationImgsRef.current.some(Boolean);
     const detectedForRun = override?.detectedRows ?? (sheet ? sheetRowCount(sheet.geom.rows.map(r => [r.y0, r.y1]), rows) : undefined);
-    const runBlankPlan = !isColor && !useSupplement && !useVariationAtStart
+    const runBlankPlan = !isColor && !useSupplement && !useVariationAtStart && sheetUsedReaderRef.current
       ? blankBuildPlan(rows, detectedForRun)
       : { allowed: false, named: 0, blank: 0 };
     try {
@@ -918,6 +924,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const onSample = () => {
     if (buildBusyRef.current) return;
     track('sample_try');
+    updateSheetUsedReader(false);
     setMappingNotice('');
     variationImgsRef.current = [null, null];
     setVariationNames([null, null]);
@@ -972,6 +979,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
 
   const onFile = async (file: File | undefined, source: 'file' | 'camera' = 'file') => {
     if (!file) return;
+    updateSheetUsedReader(false);
     setMappingConfirmed(false);
     setKnownSample(false);
     setFontChecks(null);
@@ -1143,6 +1151,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         }
       }
 
+      updateSheetUsedReader(readerUsed);
       setCharsetText(charLines.join('\n'));
       buildSourceRef.current = 'upload';
       const shortRows = shortRowCharset(activeCellsPerRow);
@@ -1241,7 +1250,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const detectedForUpload = sheetRowCount(activeGeom.rows.map(r => [r.y0, r.y1]), charLines);
       const useVariationUpload = !isColor && naturalVariationRef.current && variationImgsRef.current.some(Boolean);
       const useSupplementUpload = !isColor && !!supplementImgRef.current;
-      const uploadBlankPlan = !isColor && !useVariationUpload && !useSupplementUpload
+      const uploadBlankPlan = !isColor && !useVariationUpload && !useSupplementUpload && readerUsed
         ? blankBuildPlan(charLines, detectedForUpload)
         : { allowed: false, named: 0, blank: 0 };
       const shouldHold =

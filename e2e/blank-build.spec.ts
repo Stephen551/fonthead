@@ -87,20 +87,17 @@ test('2. replacing every □ with the truth rows and rebuilding adds Á to the f
   expect(font.charToGlyph('Á').index).toBeGreaterThan(0);
 });
 
-test('3. accents-only sheet (extended-latin-sheet) behaves identically to today', async ({ page }) => {
+test('3. accents-only sheet (extended-latin-sheet) holds on upload when the reader falls back to the position guess', async ({ page }) => {
   await page.goto('/make');
   await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
   await page.locator('#sheet-file').setInputFiles('e2e/fixtures/extended-latin-sheet.png');
 
   await page.waitForFunction(
     () => {
-      const downloadVisible = Array.from(document.querySelectorAll('button')).some(
-        (b) => b.textContent?.trim() === 'download otf' && (b as HTMLElement).offsetParent !== null,
-      );
       const progress = document.querySelector('[role="status"][aria-label="Build progress"]');
       const statusText = progress?.querySelector('div span:last-child')?.textContent?.trim() ?? '';
       const alert = document.getElementById('maker-charset')?.parentElement?.querySelector('[role="alert"]') as HTMLElement | null;
-      return downloadVisible || (!!alert && alert.offsetParent !== null && statusText === 'idle');
+      return !!alert && alert.offsetParent !== null && statusText === 'idle';
     },
     undefined,
     { timeout: 150_000 },
@@ -108,13 +105,13 @@ test('3. accents-only sheet (extended-latin-sheet) behaves identically to today'
 
   const charsetAlert = page.locator('#maker-charset').locator('..').locator('[role="alert"]');
   await expect(charsetAlert).toBeVisible();
-  await expect(charsetAlert).toContainText('Replace each □');
+  await expect(charsetAlert).toContainText('Replace each □ with the character shown in that cell.');
 
-  const downloadVisible = await page.getByRole('button', { name: 'download otf', exact: true }).isVisible();
-  const charsetLines = (await page.locator('#maker-charset').inputValue()).split(/\r?\n/).filter(Boolean);
-  const blankCount = [...charsetLines.join('')].filter((c) => c === '□').length;
-  const namedCount = [...charsetLines.join('')].filter((c) => c !== '□').length;
-  console.log(`TEST3_ACCENTS_ONLY: downloadVisible=${downloadVisible} rows=${charsetLines.length} named=${namedCount} blank=${blankCount}`);
+  const buildBtn = page.getByRole('button', { name: 'build with this mapping', exact: true });
+  await expect(buildBtn).toBeVisible();
+  await expect(buildBtn).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'build without the blank characters', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'download otf', exact: true })).toHaveCount(0);
 });
 
 test('4. a color build with a □ in the list is still blocked', async ({ page }) => {
@@ -129,6 +126,56 @@ test('4. a color build with a □ in the list is still blocked', async ({ page }
       const statusText = progress?.querySelector('div span:last-child')?.textContent?.trim() ?? '';
       const alert = document.getElementById('maker-charset')?.parentElement?.querySelector('[role="alert"]') as HTMLElement | null;
       return !!alert && alert.offsetParent !== null && statusText === 'idle';
+    },
+    undefined,
+    { timeout: 60_000 },
+  );
+
+  const charsetAlert = page.locator('#maker-charset').locator('..').locator('[role="alert"]');
+  await expect(charsetAlert).toBeVisible();
+  await expect(charsetAlert).toContainText('Replace each □ with the character shown in that cell.');
+
+  const buildBtn = page.getByRole('button', { name: 'build with this mapping', exact: true });
+  await expect(buildBtn).toBeVisible();
+  await expect(buildBtn).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'build without the blank characters', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'download otf', exact: true })).toHaveCount(0);
+});
+
+test('5. a position-guess list with 26 named and 1 blank does not build and its button is disabled', async ({ page }) => {
+  await page.goto('/make');
+  await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
+
+  await page.evaluate(async () => {
+    const rows = ['ABCD', 'EFGH', 'IJKL', 'MNOP', 'QRST', 'UVWX', 'YZ!'];
+    const canvas = document.createElement('canvas');
+    canvas.width = 800;
+    canvas.height = rows.length * 180 + 80;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000';
+    ctx.font = 'bold 110px Arial';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    rows.forEach((row, ri) =>
+      [...row].forEach((char, ci) => ctx.fillText(char, 100 + ci * 190, 120 + ri * 180)),
+    );
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/png'));
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], 'position-guess-26-and-1.png', { type: 'image/png' }));
+    const input = document.querySelector<HTMLInputElement>('#sheet-file')!;
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+
+  await expect(page.locator('#maker-charset')).toHaveValue('ABCD\nEFGH\nIJKL\nMNOP\nQRST\nUVWX\nYZ□', { timeout: 60_000 });
+
+  await page.waitForFunction(
+    () => {
+      const progress = document.querySelector('[role="status"][aria-label="Build progress"]');
+      const statusText = progress?.querySelector('div span:last-child')?.textContent?.trim() ?? '';
+      return statusText === 'idle';
     },
     undefined,
     { timeout: 60_000 },
