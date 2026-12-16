@@ -273,7 +273,20 @@ export const server = {
   // per-IP rate limit keeps junk from skewing the counts.
   trackFunnel: defineAction({
     input: z.object({
-      event: z.enum(['make_view', 'sheet_drop', 'sample_try', 'grid_print', 'build_ok', 'build_fail', 'download', 'publish_ok']),
+      event: z.enum([
+        'make_view',
+        'sheet_drop',
+        'sample_try',
+        'grid_print',
+        'build_ok',
+        'build_fail',
+        'reader_run',
+        'reader_applied',
+        'blank_hold',
+        'blank_build',
+        'download',
+        'publish_ok',
+      ]),
       failure: z.object({
         kind: z.enum(['mono', 'flat', 'gradient']),
         message: z.string().min(1).max(1000),

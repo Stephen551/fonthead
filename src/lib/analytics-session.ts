@@ -212,6 +212,10 @@ export type MakerFunnelEvent =
   | 'grid_print'
   | 'build_ok'
   | 'build_fail'
+  | 'reader_run'
+  | 'reader_applied'
+  | 'blank_hold'
+  | 'blank_build'
   | 'download'
   | 'publish_ok';
 
@@ -284,6 +288,47 @@ export async function recordSessionEvent(opts: {
     const referrer = sanitizeSessionReferrer(opts.referrer, opts.siteHostname);
     const signedIn = opts.signedIn ? 1 : 0;
     const count = (target: MakerFunnelEvent) => (opts.event === target ? 1 : 0);
+
+    // Keep the four reader/blank counters in their own upsert so existing events
+    // keep the original 16-column statement and never fail if migration 0014 is
+    // not yet applied.
+    if (
+      opts.event === 'reader_run' ||
+      opts.event === 'reader_applied' ||
+      opts.event === 'blank_hold' ||
+      opts.event === 'blank_build'
+    ) {
+      await opts.db
+        .prepare(
+          `INSERT INTO analytics_sessions (
+             session_id, started_at, last_event_at, first_page, referrer, signed_in,
+             reader_run_count, reader_applied_count, blank_hold_count, blank_build_count
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(session_id) DO UPDATE SET
+             started_at = CASE WHEN excluded.started_at < analytics_sessions.started_at THEN excluded.started_at ELSE analytics_sessions.started_at END,
+             last_event_at = CASE WHEN excluded.last_event_at > analytics_sessions.last_event_at THEN excluded.last_event_at ELSE analytics_sessions.last_event_at END,
+             signed_in = CASE WHEN analytics_sessions.signed_in = 1 OR excluded.signed_in = 1 THEN 1 ELSE 0 END,
+             reader_run_count = analytics_sessions.reader_run_count + excluded.reader_run_count,
+             reader_applied_count = analytics_sessions.reader_applied_count + excluded.reader_applied_count,
+             blank_hold_count = analytics_sessions.blank_hold_count + excluded.blank_hold_count,
+             blank_build_count = analytics_sessions.blank_build_count + excluded.blank_build_count`,
+        )
+        .bind(
+          opts.sessionId,
+          opts.nowIso,
+          opts.nowIso,
+          firstPage,
+          referrer,
+          signedIn,
+          count('reader_run'),
+          count('reader_applied'),
+          count('blank_hold'),
+          count('blank_build'),
+        )
+        .run();
+      return true;
+    }
+
     const firstUploadAt = opts.event === 'sheet_drop' ? opts.nowIso : null;
     const firstDownloadAt = opts.event === 'download' ? opts.nowIso : null;
 

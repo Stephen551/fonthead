@@ -44,7 +44,7 @@ import {
   type SlicerKind,
   type Glyph,
 } from '../lib/maker';
-import { blankBuildPlan, dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, UNASSIGNED_CHAR, variationRowPlan } from '../lib/maker-checks';
+import { BLANK_CHAR_PROBLEM, blankBuildPlan, dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, UNASSIGNED_CHAR, variationRowPlan } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
 import { analyticsEventFields, syncAnalyticsExclusion } from '../lib/analytics-session';
 import BugReport from './BugReport';
@@ -109,7 +109,19 @@ function ToggleRow({ label, on, onChange, disabled }: { label: string; on: boole
 // Day-bucketed usage counts; signed-in activity uses the existing account session.
 // Fire-and-forget; a lost count never costs the user anything.
 function track(
-  event: 'make_view' | 'sheet_drop' | 'sample_try' | 'grid_print' | 'build_ok' | 'build_fail' | 'download' | 'publish_ok',
+  event:
+    | 'make_view'
+    | 'sheet_drop'
+    | 'sample_try'
+    | 'grid_print'
+    | 'build_ok'
+    | 'build_fail'
+    | 'reader_run'
+    | 'reader_applied'
+    | 'blank_hold'
+    | 'blank_build'
+    | 'download'
+    | 'publish_ok',
   meta?: string,
   source: 'upload' | 'sample' | 'unknown' = 'unknown',
   failure?: { kind: Kind; message: string },
@@ -692,6 +704,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       setPhase('done');
       const fitScript = !isColor && !!(window as unknown as { __lastTrim?: { script?: boolean } }).__lastTrim?.script;
       track('build_ok', `${kind}${useSupplement ? '+accents' : fitScript ? '+script' : ''}`, buildSource);
+      if (runBlankPlan.allowed) track('blank_build');
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       recordFailure(msg, buildSource);
@@ -1033,6 +1046,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       // shape-based guess is not trusted. Any failure or safety-check mismatch
       // falls back silently to today's guess.
       if (!isColor && !useArmed && !trust.trusted) {
+        track('reader_run');
         setStatusNote('Reading your sheet…');
         try {
           const outcome = await withReaderTimeout((async () => {
@@ -1118,6 +1132,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             charLines = outcome.applied.lines;
             readerUsed = true;
             readerPaintedOutCount = outcome.applied.paintedOutCount;
+            track('reader_applied');
           }
         } catch (err) {
           if (shadowOn) {
@@ -1235,6 +1250,9 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       if (shouldHold) {
         setDetectedRows(detectedForUpload);
         setPhase('idle');
+        if (mappingProblems(charLines, detectedForUpload).includes(BLANK_CHAR_PROBLEM)) {
+          track('blank_hold');
+        }
         if (shadowOn) void finishReaderShadow();
         return;
       }
