@@ -1008,25 +1008,27 @@ export function guessCharset(rows: number, cells0: number): string[] {
 // confirm in the charset box, unlike the letters and digits which are exact.
 const PUNCT_BANK = "!?@#$%^&*()-_+=[]{};:'\",.<>/\\|~`";
 
-/** Build the charset from the per-row cell counts (from detectGeometry), which is
- *  far more accurate than the row-count template guess: it pins the A-M/N-Z/a-m/n-z
- *  split (or full A-Z/a-z), the digits row (~10 cells), and one charset line per
- *  detected row, so the row count always matches and letters/digits land exactly.
- *  Punctuation rows are sized to their detected cell count from the bank above. */
-export function guessCharsetFromRows(cellsPerRow: number[]): string[] {
+export interface CharsetGuessDetail {
+  lines: string[];
+  bankGuessed: boolean;
+}
+
+/** Build the charset from the per-row cell counts (from detectGeometry), along
+ *  with whether the final PUNCT_BANK loop had to fill any row. */
+export function guessCharsetDetail(cellsPerRow: number[]): CharsetGuessDetail {
   const shortRows = shortRowCharset(cellsPerRow);
-  if (shortRows) return shortRows;
+  if (shortRows) return { lines: shortRows, bankGuessed: false };
   if (cellsPerRow.length === 2 && cellsPerRow[0] >= 22 && cellsPerRow[1] >= 8 && cellsPerRow[1] <= 12) {
-    return ['ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789'];
+    return { lines: ['ABCDEFGHIJKLMNOPQRSTUVWXYZ', '0123456789'], bankGuessed: false };
   }
   if (cellsPerRow.length === 3 && cellsPerRow.slice(0, 2).every(n => n >= 11 && n <= 15) && cellsPerRow[2] >= 8 && cellsPerRow[2] <= 12) {
-    return ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', '0123456789'];
+    return { lines: ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', '0123456789'], bankGuessed: false };
   }
   const HALVES = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz'];
   const FULLS = ['ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'];
   const DIGITS = '0123456789';
   const n = cellsPerRow.length;
-  if (n === 0) return DEFAULT_CHAR_LINES;
+  if (n === 0) return { lines: DEFAULT_CHAR_LINES, bankGuessed: false };
 
   const lines: string[] = [];
   let i = 0;
@@ -1053,20 +1055,22 @@ export function guessCharsetFromRows(cellsPerRow: number[]): string[] {
   // its letter rows. Other layouts remain a guess the user can correct.
   if (i === n - 1 && cellsPerRow[i] === DEFAULT_CHAR_LINES[3].length) {
     lines.push(DEFAULT_CHAR_LINES[3]);
-    return lines;
+    return { lines, bankGuessed: false };
   }
   // Recognize the standard seven-row generator template. Detached rays and
   // stars can add whitespace cells to its 17-symbol row; allowing those cells
   // to advance the punctuation bank mislabels both rows. The final 13-symbol
   // row is the anchor; other layouts retain their editable, count-based guess.
   if (split && n === 7 && i === 5 && cellsPerRow[5] >= 17 && cellsPerRow[5] <= 20 && cellsPerRow[6] === 13) {
-    return [...lines, PUNCT_BANK.slice(0, 17), PUNCT_BANK.slice(17, 30)];
+    return { lines: [...lines, PUNCT_BANK.slice(0, 17), PUNCT_BANK.slice(17, 30)], bankGuessed: false };
   }
   // the remaining rows are punctuation, sized to each row's cell count and
   // advancing through the bank once; overflow cells stay unassigned (□) so
   // the guess never repeats a symbol.
   let p = 0;
+  let bankGuessed = false;
   for (; i < n; i++) {
+    bankGuessed = true;
     const need = Math.max(cellsPerRow[i], 1);
     const take = Math.min(need, PUNCT_BANK.length - p);
     const symbols = take > 0 ? PUNCT_BANK.slice(p, p + take) : '';
@@ -1074,7 +1078,16 @@ export function guessCharsetFromRows(cellsPerRow: number[]): string[] {
     p += Math.max(take, 0);
   }
   while (lines.length < n) lines.push(UNASSIGNED_CHAR.repeat(Math.max(cellsPerRow[lines.length], 1)));
-  return lines.slice(0, n);
+  return { lines: lines.slice(0, n), bankGuessed };
+}
+
+/** Build the charset from the per-row cell counts (from detectGeometry), which is
+ *  far more accurate than the row-count template guess: it pins the A-M/N-Z/a-m/n-z
+ *  split (or full A-Z/a-z), the digits row (~10 cells), and one charset line per
+ *  detected row, so the row count always matches and letters/digits land exactly.
+ *  Punctuation rows are sized to their detected cell count from the bank above. */
+export function guessCharsetFromRows(cellsPerRow: number[]): string[] {
+  return guessCharsetDetail(cellsPerRow).lines;
 }
 
 export interface BuiltFontChecks {

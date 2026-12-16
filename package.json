@@ -20,6 +20,7 @@
     "test:corpus": "playwright test -c playwright.corpus.config.ts",
     "score:charset": "node scripts/score-charset.mjs",
     "score:charset:check": "node scripts/score-charset.mjs --check",
+    "score:charset:reader": "node scripts/score-charset.mjs --reader",
     "gen:corpus": "node scripts/gen-corpus.mjs",
     "gen:color-corpus": "node scripts/gen-color-corpus.mjs"
   },
@@ -31,6 +32,7 @@
     "@astrojs/react": "^4.4.2",
     "astro": "^5.18.2",
     "better-auth": "^1.5.0",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },

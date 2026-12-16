@@ -4,7 +4,7 @@ import cloudflare from '@astrojs/cloudflare';
 import react from '@astrojs/react';
 import tailwindcss from '@tailwindcss/vite';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { execSync } from 'node:child_process';
@@ -42,6 +42,57 @@ function clientBuild() {
   }
 }
 
+// Serve and copy onnxruntime-web's WASM runtime under /reader/ without
+// committing the .wasm files. Only the plain WASM build is needed (no WebGPU).
+const ORT_WASM_FILES = ['ort-wasm-simd-threaded.wasm', 'ort-wasm-simd-threaded.mjs'];
+
+/** @returns {import('astro').AstroIntegration} */
+function ortWasmAssets() {
+  const ortDist = fileURLToPath(new URL('./node_modules/onnxruntime-web/dist', import.meta.url));
+  return {
+    name: 'ort-wasm-assets',
+    hooks: {
+      'astro:config:setup': ({ updateConfig }) => {
+        updateConfig({
+          vite: {
+            plugins: [
+              {
+                name: 'serve-ort-wasm-dev',
+                configureServer(server) {
+                  server.middlewares.use((req, res, next) => {
+                    const urlPath = (req.url || '').split('?')[0];
+                    for (const file of ORT_WASM_FILES) {
+                      if (urlPath === `/reader/${file}`) {
+                        const src = join(ortDist, file);
+                        if (existsSync(src)) {
+                          res.setHeader(
+                            'Content-Type',
+                            file.endsWith('.wasm') ? 'application/wasm' : 'text/javascript; charset=utf-8',
+                          );
+                          res.end(readFileSync(src));
+                          return;
+                        }
+                      }
+                    }
+                    next();
+                  });
+                },
+              },
+            ],
+          },
+        });
+      },
+      'astro:build:done': ({ dir }) => {
+        const outDir = join(fileURLToPath(dir), 'reader');
+        mkdirSync(outDir, { recursive: true });
+        for (const file of ORT_WASM_FILES) {
+          copyFileSync(join(ortDist, file), join(outDir, file));
+        }
+      },
+    },
+  };
+}
+
 // fonthead.dev — Astro 5 SSR on the Cloudflare Workers adapter.
 // Bindings (DB, FONTS, ASSETS) come from wrangler.jsonc and are reached at
 // request time via Astro.locals.runtime.env. platformProxy surfaces them in dev.
@@ -54,9 +105,10 @@ export default defineConfig({
     platformProxy: { enabled: true },
     imageService: 'compile',
   }),
-  integrations: [react()],
+  integrations: [react(), ortWasmAssets()],
   vite: {
     plugins: [tailwindcss()],
+    optimizeDeps: { exclude: ['onnxruntime-web', 'onnxruntime-web/wasm'] },
     // Baked in at build: make.astro reads __ENGINE_V__ for the engine ?v=;
     // analytics-session.ts reads __CLIENT_BUILD__.
     define: { __ENGINE_V__: JSON.stringify(engineVersion()), __CLIENT_BUILD__: JSON.stringify(clientBuild()) },

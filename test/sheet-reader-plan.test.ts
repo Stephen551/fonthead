@@ -1,0 +1,186 @@
+import { describe, expect, it } from 'vitest';
+import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from '../src/lib/charsets';
+import { DEFAULT_CHAR_LINES, guessCharsetDetail, guessCharsetFromRows } from '../src/lib/maker';
+import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
+import { classifyRows, groupMarkBands } from '../src/lib/sheet-reader-plan';
+
+const blanks = (n: number) => UNASSIGNED_CHAR.repeat(n);
+
+describe('groupMarkBands', () => {
+  it('joins thin detached accent bands with the letter row directly below them', () => {
+    const raw: [number, number, number][] = [
+      [153, 292, 3],
+      [315, 352, 72],
+      [468, 567, 13],
+      [644, 766, 13],
+      [863, 993, 13],
+      [1056, 1164, 13],
+      [1254, 1339, 10],
+      [1443, 1463, 14],
+      [1468, 1578, 17],
+      [1653, 1672, 16],
+      [1678, 1746, 18],
+      [1814, 1917, 12],
+    ];
+    const grouped = groupMarkBands(raw.map(([y0, y1, cells]) => ({ y0, y1, cells })));
+    expect(grouped).toHaveLength(10);
+    expect(grouped[7]).toEqual({ y0: 1443, y1: 1578, cells: 17 });
+    expect(grouped[8]).toEqual({ y0: 1653, y1: 1746, cells: 18 });
+    expect(grouped.map((b) => [b.y0, b.y1, b.cells])).toEqual([
+      [153, 292, 3],
+      [315, 352, 72],
+      [468, 567, 13],
+      [644, 766, 13],
+      [863, 993, 13],
+      [1056, 1164, 13],
+      [1254, 1339, 10],
+      [1443, 1578, 17],
+      [1653, 1746, 18],
+      [1814, 1917, 12],
+    ]);
+  });
+});
+
+describe('classifyRows', () => {
+  it('Case A: classifies title, five standard rows, and two unnamed rows', () => {
+    const res = classifyRows([
+      { text: 'My Handwriting Font Alphabet', cells: 5 },
+      { text: 'ABCDEFGHIJKLM', cells: 13 },
+      { text: 'NOPQRSTUVWXYZ', cells: 13 },
+      { text: 'aBCDefGhIjklm', cells: 13 },
+      { text: 'nopqrstuvwxyz', cells: 13 },
+      { text: '0123456789', cells: 10 },
+      { text: 'ÁAĀÃEEEIÖÖUÜÇÑ', cells: 17 },
+      { text: '.:!?-\'"(&', cells: 12 },
+    ]);
+    expect(res).toEqual([
+      { kind: 'words' },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[1] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[2] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[3] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[4] },
+      { kind: 'unnamed', line: blanks(17) },
+      { kind: 'unnamed', line: blanks(12) },
+    ]);
+  });
+
+  it('Case B: matches five standard rows plus row 6 of MARK_PRESET_ROWS', () => {
+    const res = classifyRows([
+      { text: SPLIT_ALPHABET_ROWS[0], cells: 13 },
+      { text: SPLIT_ALPHABET_ROWS[1], cells: 13 },
+      { text: SPLIT_ALPHABET_ROWS[2], cells: 13 },
+      { text: SPLIT_ALPHABET_ROWS[3], cells: 13 },
+      { text: SPLIT_ALPHABET_ROWS[4], cells: 10 },
+      { text: '.,!?:;\'"-&@#', cells: 12 },
+    ]);
+    expect(res).toEqual([
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[1] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[2] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[3] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[4] },
+      { kind: 'known', line: MARK_PRESET_ROWS[5] },
+    ]);
+  });
+
+  it('Case C: matches DEFAULT_CHAR_LINES[3]', () => {
+    expect(classifyRows([{ text: ".,!?:;'-&@#", cells: 11 }])).toEqual([
+      { kind: 'known', line: DEFAULT_CHAR_LINES[3] },
+    ]);
+  });
+
+  it('Case D: treats an accent row with adjacent base repeats as unnamed, not words', () => {
+    expect(classifyRows([{ text: 'EEEEEILIIILNOOOOO', cells: 17 }])).toEqual([
+      { kind: 'unnamed', line: blanks(17) },
+    ]);
+  });
+
+  it('Case E: treats a one-word title as unnamed (known limit)', () => {
+    expect(classifyRows([{ text: 'Alphabet', cells: 8 }])).toEqual([
+      { kind: 'unnamed', line: blanks(8) },
+    ]);
+  });
+
+  it('Case F: places capitals, then lowercase, then unnamed when A-M appears three times', () => {
+    expect(
+      classifyRows([
+        { text: 'ABCDEFGHIJKLM', cells: 13 },
+        { text: 'ABCDEFGHIJKLM', cells: 13 },
+        { text: 'ABCDEFGHIJKLM', cells: 13 },
+      ]),
+    ).toEqual([
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[2] },
+      { kind: 'unnamed', line: blanks(13) },
+    ]);
+  });
+
+  it('Case G: rejects a known match when the cell count is outside tolerance', () => {
+    expect(classifyRows([{ text: 'ABCDEFGHIJKLM', cells: 20 }])).toEqual([
+      { kind: 'unnamed', line: blanks(20) },
+    ]);
+  });
+
+  it('Case H: matches rows 6 and 7 of SYMBOL_PRESET_ROWS from the constant', () => {
+    expect(
+      classifyRows([
+        { text: SYMBOL_PRESET_ROWS[5], cells: 17 },
+        { text: SYMBOL_PRESET_ROWS[6], cells: 13 },
+      ]),
+    ).toEqual([
+      { kind: 'known', line: SYMBOL_PRESET_ROWS[5] },
+      { kind: 'known', line: SYMBOL_PRESET_ROWS[6] },
+    ]);
+  });
+
+  it('Case I: matches full 26-letter capital and lowercase rows', () => {
+    expect(
+      classifyRows([
+        { text: DEFAULT_CHAR_LINES[0], cells: 26 },
+        { text: DEFAULT_CHAR_LINES[1], cells: 26 },
+      ]),
+    ).toEqual([
+      { kind: 'known', line: DEFAULT_CHAR_LINES[0] },
+      { kind: 'known', line: DEFAULT_CHAR_LINES[1] },
+    ]);
+  });
+
+  it('Case J: matches digits with two trailing extra characters', () => {
+    expect(classifyRows([{ text: '012345678993', cells: 10 }])).toEqual([
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[4] },
+    ]);
+  });
+
+  it('Case K: classifies a subtitle line as words', () => {
+    expect(classifyRows([{ text: 'Letters, Numbers & Multilingual Diacritics', cells: 40 }])).toEqual([
+      { kind: 'words' },
+    ]);
+  });
+});
+
+describe('guessCharsetDetail', () => {
+  it('matches guessCharsetFromRows and reports whether the PUNCT_BANK loop ran', () => {
+    const trustedShapes = [
+      [13, 13, 13, 13, 10, 11],
+      [13, 13, 13, 13, 10, 17, 13],
+      [26, 26, 10],
+      [13, 13, 13, 13],
+    ];
+    for (const cells of trustedShapes) {
+      const detail = guessCharsetDetail(cells);
+      expect(detail.lines).toEqual(guessCharsetFromRows(cells));
+      expect(detail.bankGuessed).toBe(false);
+    }
+
+    const bankShapes = [
+      [13, 13, 13, 13, 10, 12],
+      [13, 13, 13, 13, 10, 17, 18, 13],
+    ];
+    for (const cells of bankShapes) {
+      const detail = guessCharsetDetail(cells);
+      expect(detail.lines).toEqual(guessCharsetFromRows(cells));
+      expect(detail.bankGuessed).toBe(true);
+    }
+  });
+});
