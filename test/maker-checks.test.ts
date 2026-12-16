@@ -14,7 +14,7 @@ new Function('self', 'opentype', load('font-engine-builder.js')).call(engine, en
 describe('mapping checks', () => {
   it('blocks unassigned cells, repeated keys, spaces, and mismatched rows', () => {
     expect(mappingProblems(['ABCD', 'EF□'])).toContain('Replace each □ with the character shown in that cell.');
-    expect(mappingProblems(['ABC', 'CDE']).join()).toMatch(/Repeated: C/);
+    expect(mappingProblems(['ABC', 'CDE']).join()).toMatch(/more than once: C/);
     expect(mappingProblems(['A B']).join()).toMatch(/spaces/);
     expect(mappingProblems(['ABC'], 2).join()).toMatch(/2 detected rows/);
   });
