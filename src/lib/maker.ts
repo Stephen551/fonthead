@@ -706,6 +706,7 @@ async function rowToGlyphs(
   const cells: (Glyph | null)[] = Array(expected).fill(null);
   for (let i = 0; i < expected; i++) {
     const ch = characters[i];
+    if (ch === UNASSIGNED_CHAR) continue;
     const turdsize = latinAccent(ch) ? 0 : opts.turdsize;
     const [x0, x1] = use[i];
     if (x1 <= x0) continue;

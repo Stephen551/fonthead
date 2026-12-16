@@ -172,3 +172,48 @@ test('a browser that blocks sessionStorage still groups its maker visit into one
   }));
   expect(Number(rows[0].build_ok_count)).toBeGreaterThanOrEqual(1);
 });
+
+test('a session uploading accents-serif-georgia records Reader ran 1, Reader used 1 and Built with blanks 1', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.startsWith('http://localhost:'), 'Reads the local D1');
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    try {
+      localStorage.removeItem('fh-analytics-exclude');
+      localStorage.removeItem('fh-gen-charset');
+      localStorage.removeItem('fh-gen-charset-supplement');
+      localStorage.removeItem('fh-test-reader-shadow');
+    } catch {
+      /* private mode */
+    }
+  });
+  const payloads = collectPayloads(page);
+  await page.goto('/make');
+  await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
+  await page.locator('#sheet-file').setInputFiles('e2e/fixtures/corpus/accents-serif-georgia.png');
+  await expect(page.getByRole('button', { name: 'download otf', exact: true })).toBeVisible({ timeout: 150_000 });
+  await expect.poll(() => payloads.some((p) => p.event === 'blank_build'), { timeout: 15_000 }).toBe(true);
+
+  const ids = new Set(payloads.map((p) => p.sessionId).filter(Boolean));
+  expect(ids.size).toBe(1);
+  const id = [...ids][0]!;
+  expect(payloads.filter((p) => p.event === 'reader_run')).toHaveLength(1);
+  expect(payloads.filter((p) => p.event === 'reader_applied')).toHaveLength(1);
+  expect(payloads.filter((p) => p.event === 'blank_build')).toHaveLength(1);
+  // None of the four events carries meta or detail fields.
+  for (const p of payloads.filter((x) => ['reader_run', 'reader_applied', 'blank_hold', 'blank_build'].includes(x.event ?? ''))) {
+    expect((p as Record<string, unknown>).meta).toBeUndefined();
+    expect((p as Record<string, unknown>).failure).toBeUndefined();
+  }
+
+  await page.waitForTimeout(500);
+  const rows = localQuery<Record<string, number | string>>(
+    `SELECT reader_run_count, reader_applied_count, blank_hold_count, blank_build_count FROM analytics_sessions WHERE session_id = '${id}'`,
+  );
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toEqual({
+    reader_run_count: 1,
+    reader_applied_count: 1,
+    blank_hold_count: 0,
+    blank_build_count: 1,
+  });
+});

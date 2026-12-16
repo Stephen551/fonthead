@@ -1,6 +1,8 @@
 import { mergeAccentBands } from './accents';
 
 export const UNASSIGNED_CHAR = '□';
+export const BLANK_BUILD_MIN_NAMED = 26;
+export const BLANK_CHAR_PROBLEM = 'Replace each □ with the character shown in that cell.';
 
 /** A narrow grid is not evidence for an A-M/N-Z layout. Suggest consecutive
  * capitals and leave any additional cells explicitly unassigned. */
@@ -31,12 +33,37 @@ export function mappingProblems(lines: string[], detectedRows?: number): string[
     if (seen.has(char)) repeated.add(char);
     seen.add(char);
   }
-  if (seen.has(UNASSIGNED_CHAR)) problems.push('Replace each □ with the character shown in that cell.');
+  if (seen.has(UNASSIGNED_CHAR)) problems.push(BLANK_CHAR_PROBLEM);
   if ([...seen].some(c => /\s/.test(c))) problems.push('Remove spaces between characters in the mapping.');
   if ([...seen].some(c => c.codePointAt(0)! > 0xffff)) problems.push('Use letters and symbols such as A, é, or !. Emoji are not supported.');
   repeated.delete(UNASSIGNED_CHAR);
   if (repeated.size) problems.push(`These characters are in your list more than once: ${[...repeated].join(' ')}. Each character can be used once, so remove the extras.`);
   return problems;
+}
+
+export interface BlankBuildPlan {
+  allowed: boolean;
+  named: number;
+  blank: number;
+}
+
+/** Whether a mono build may proceed with □ cells left out.
+ *  Allowed only when there is at least 1 blank, at least BLANK_BUILD_MIN_NAMED
+ *  named characters, and the sole mapping problem is the □ prompt. */
+export function blankBuildPlan(lines: string[], detectedRows?: number): BlankBuildPlan {
+  let named = 0;
+  let blank = 0;
+  for (const ch of lines.join('')) {
+    if (ch === UNASSIGNED_CHAR) blank++;
+    else named++;
+  }
+  const problems = mappingProblems(lines, detectedRows);
+  const allowed =
+    blank >= 1 &&
+    named >= BLANK_BUILD_MIN_NAMED &&
+    problems.length === 1 &&
+    problems[0] === BLANK_CHAR_PROBLEM;
+  return { allowed, named, blank };
 }
 
 /** Rows the mapping check should count: detected bands with detached accent

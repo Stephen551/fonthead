@@ -322,7 +322,7 @@ async function waitUntilSettled(page: Page): Promise<void> {
       const textarea = document.getElementById('maker-charset');
       const alert = textarea?.parentElement?.querySelector('[role="alert"]') as HTMLElement | null;
       const alertVisible = !!alert && alert.offsetParent !== null;
-      if (alertVisible && statusText !== 'running') return true;
+      if (alertVisible && statusText === 'idle') return true;
 
       return false;
     },

@@ -774,4 +774,108 @@ describe('session analytics summary', () => {
       { firstPage: '/make', sessions: 1, withUpload: 0, withDownload: 0 },
     ]);
   });
+
+  it('tracks reader_run, reader_applied, blank_hold and blank_build in daily funnel, sessions, and session summaries', async () => {
+    const writes: { sql: string; args: unknown[] }[] = [];
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...args: unknown[]) => ({
+          run: async () => {
+            writes.push({ sql, args });
+            return { meta: { changes: 1 } };
+          },
+        }),
+      }),
+    } as unknown as Parameters<typeof recordSessionEvent>[0]['db'];
+    const deps = {
+      db,
+      rateLimitCheck: async () => true,
+      getAuthSession: async () => null,
+      isAdminEmail: () => false,
+      formatFailureMessage: (m: string) => m,
+      siteHostname: 'fonthead.dev',
+      now: new Date('2026-12-16T12:00:00.000Z'),
+    };
+    const sid = '44444444-4444-4444-8444-444444444444';
+
+    for (const ev of ['reader_run', 'reader_applied', 'blank_hold', 'blank_build'] as const) {
+      await handleTrackFunnel(
+        { event: ev, source: 'unknown', sessionId: sid, firstPage: '/make', referrer: 'direct', clientBuild: 'test' },
+        deps,
+      );
+    }
+
+    const funnelWrites = writes.filter((w) => w.sql.includes('INSERT INTO funnel')).map((w) => w.args);
+    expect(funnelWrites).toEqual([
+      ['2026-12-16', 'reader_run', ''],
+      ['2026-12-16', 'reader_applied', ''],
+      ['2026-12-16', 'blank_hold', ''],
+      ['2026-12-16', 'blank_build', ''],
+    ]);
+
+    const sessionWrites = writes.filter((w) => w.sql.includes('INSERT INTO analytics_sessions')).map((w) => w.args);
+    expect(sessionWrites).toHaveLength(4);
+    // Columns 6..9 in bind order are reader_run, reader_applied, blank_hold, blank_build.
+    expect(sessionWrites.map((a) => a.slice(6, 10))).toEqual([
+      [1, 0, 0, 0],
+      [0, 1, 0, 0],
+      [0, 0, 1, 0],
+      [0, 0, 0, 1],
+    ]);
+
+    const range = analyticsWindow('7', new Date('2026-12-16T12:00:00Z'));
+    const funnelSummary = summarizeFunnel(
+      [
+        { day: '2026-12-16', event: 'reader_run', meta: '', count: 5 },
+        { day: '2026-12-16', event: 'reader_applied', meta: '', count: 4 },
+        { day: '2026-12-16', event: 'blank_hold', meta: '', count: 2 },
+        { day: '2026-12-16', event: 'blank_build', meta: '', count: 3 },
+      ],
+      range,
+    );
+    expect(funnelSummary.current).toEqual({
+      reader_run: 5,
+      reader_applied: 4,
+      blank_hold: 2,
+      blank_build: 3,
+    });
+
+    const baseRow = (over: Partial<SessionRow>): SessionRow => ({
+      session_id: crypto.randomUUID(),
+      started_at: '2026-12-16T12:00:00.000Z',
+      last_event_at: '2026-12-16T12:01:00.000Z',
+      first_page: '/make',
+      referrer: 'direct',
+      signed_in: 0,
+      make_view_count: 1,
+      sheet_drop_count: 1,
+      sample_try_count: 0,
+      grid_print_count: 0,
+      build_ok_count: 0,
+      build_fail_count: 0,
+      reader_run_count: 0,
+      reader_applied_count: 0,
+      blank_hold_count: 0,
+      blank_build_count: 0,
+      download_count: 0,
+      publish_ok_count: 0,
+      first_upload_at: '2026-12-16T12:00:10.000Z',
+      first_download_at: null,
+      ...over,
+    });
+
+    const sSummary = summarizeSessions([
+      // Reader ran, applied, and built with blanks
+      baseRow({ reader_run_count: 1, reader_applied_count: 1, blank_build_count: 1, build_ok_count: 1 }),
+      // Reader ran, held on blanks with no build afterward
+      baseRow({ reader_run_count: 1, blank_hold_count: 1, build_ok_count: 0 }),
+      // Held on blanks first, then recovered and built -> NOT counted in heldOnBlanksNoBuild
+      baseRow({ reader_run_count: 1, blank_hold_count: 1, build_ok_count: 1 }),
+      // Plain trusted upload, reader did not run
+      baseRow({ build_ok_count: 1 }),
+    ]);
+    expect(sSummary.withReaderRun).toBe(3);
+    expect(sSummary.heldOnBlanksNoBuild).toBe(1);
+    expect(sSummary.withBlankBuild).toBe(1);
+  });
 });
