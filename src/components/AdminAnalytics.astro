@@ -52,7 +52,9 @@ const [funnel, members, started, totals, topFonts, reviews, failures, sessionsRe
     ORDER BY created_at DESC, id DESC LIMIT 50`).bind(range.start, range.end).all<Failure>(),
   env.DB.prepare(`SELECT session_id, started_at, last_event_at, first_page, referrer, signed_in,
     make_view_count, sheet_drop_count, sample_try_count, grid_print_count,
-    build_ok_count, build_fail_count, download_count, publish_ok_count,
+    build_ok_count, build_fail_count,
+    reader_run_count, reader_applied_count, blank_hold_count, blank_build_count,
+    download_count, publish_ok_count,
     first_upload_at, first_download_at
     FROM analytics_sessions
     WHERE started_at >= ? AND started_at < date(?, '+1 day')
@@ -205,6 +207,9 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
       <p><strong class="fh-mono" data-sessions-download>{sessionStats.withDownload.toLocaleString()}</strong> sessions with at least 1 download</p>
       <p><strong class="fh-mono" data-sessions-median>{sessionStats.medianUploads === null ? '—' : Number.isInteger(sessionStats.medianUploads) ? sessionStats.medianUploads : sessionStats.medianUploads.toFixed(1)}</strong> median uploads per uploading session</p>
       <p><strong class="fh-mono" data-sessions-top5>{sessionStats.top5UploadShare === null ? '—' : `${Math.round(sessionStats.top5UploadShare * 100)}%`}</strong> of all uploads from top 5 sessions</p>
+      <p><strong class="fh-mono" data-sessions-reader-run>{sessionStats.withReaderRun.toLocaleString()}</strong> sessions where the reader ran</p>
+      <p><strong class="fh-mono" data-sessions-blank-hold>{sessionStats.heldOnBlanksNoBuild.toLocaleString()}</strong> sessions held on blanks with no build afterward</p>
+      <p><strong class="fh-mono" data-sessions-blank-build>{sessionStats.withBlankBuild.toLocaleString()}</strong> sessions that built with blanks</p>
     </div>
 
     <h4 class="subheading">By first page</h4>
@@ -246,6 +251,10 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
               <th scope="col">Sample tries</th>
               <th scope="col">Successful builds</th>
               <th scope="col">Failed builds</th>
+              <th scope="col">Reader ran</th>
+              <th scope="col">Reader used</th>
+              <th scope="col">Held on blanks</th>
+              <th scope="col">Built with blanks</th>
               <th scope="col">Maker downloads</th>
               <th scope="col">Publishes</th>
               <th scope="col">Minutes from first upload to first download</th>
@@ -264,6 +273,10 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
                   <td>{s.sample_try_count}</td>
                   <td>{s.build_ok_count}</td>
                   <td>{s.build_fail_count}</td>
+                  <td>{s.reader_run_count ?? 0}</td>
+                  <td>{s.reader_applied_count ?? 0}</td>
+                  <td>{s.blank_hold_count ?? 0}</td>
+                  <td>{s.blank_build_count ?? 0}</td>
                   <td>{s.download_count}</td>
                   <td>{s.publish_ok_count}</td>
                   <td>{mins === null ? '' : mins.toFixed(1)}</td>
@@ -360,7 +373,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
   .member-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin:18px 0; }
   .member-metrics strong { display:block; color:var(--ink); font-size:28px; }
   .sessions-panel { margin-top:22px; }
-  .session-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:16px; margin:18px 0; }
+  .session-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin:18px 0; }
   .session-metrics strong { display:block; color:var(--ink); font-size:28px; }
   .failure-panel { margin-bottom:22px; }
   .failure-list { margin:0; padding:0; list-style:none; }

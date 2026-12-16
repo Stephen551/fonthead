@@ -1,7 +1,22 @@
-export const ANALYTICS_EVENTS = ['make_view', 'sheet_drop', 'sample_try', 'grid_print', 'build_ok', 'build_fail', 'download', 'publish_ok', 'library_download'] as const;
+export const ANALYTICS_EVENTS = [
+  'make_view',
+  'sheet_drop',
+  'sample_try',
+  'grid_print',
+  'build_ok',
+  'build_fail',
+  'reader_run',
+  'reader_applied',
+  'blank_hold',
+  'blank_build',
+  'download',
+  'publish_ok',
+  'library_download',
+] as const;
 export const ANALYTICS_LABELS: Record<string, string> = {
   make_view: 'Maker visits', sheet_drop: 'Sheet uploads', sample_try: 'Sample tries',
   grid_print: 'Template clicks', build_ok: 'Successful builds', build_fail: 'Failed builds',
+  reader_run: 'Reader ran', reader_applied: 'Reader used', blank_hold: 'Held on blanks', blank_build: 'Built with blanks',
   download: 'Maker downloads', publish_ok: 'Publishes', library_download: 'Library downloads',
 };
 export type FunnelRow = { day: string; event: string; meta: string; count: number };
@@ -64,6 +79,10 @@ export type SessionRow = {
   grid_print_count: number;
   build_ok_count: number;
   build_fail_count: number;
+  reader_run_count?: number;
+  reader_applied_count?: number;
+  blank_hold_count?: number;
+  blank_build_count?: number;
   download_count: number;
   publish_ok_count: number;
   first_upload_at: string | null;
@@ -118,6 +137,9 @@ export function summarizeSessions(sessions: SessionRow[]) {
     withDownload: sessions.filter(s => s.download_count >= 1).length,
     medianUploads: medianUploadsPerSession(uploadCounts),
     top5UploadShare: topNUploadShare(uploadCounts, 5),
+    withReaderRun: sessions.filter(s => (s.reader_run_count ?? 0) >= 1).length,
+    heldOnBlanksNoBuild: sessions.filter(s => (s.blank_hold_count ?? 0) >= 1 && s.build_ok_count === 0 && (s.blank_build_count ?? 0) === 0).length,
+    withBlankBuild: sessions.filter(s => (s.blank_build_count ?? 0) >= 1).length,
     byFirstPage,
   };
 }
