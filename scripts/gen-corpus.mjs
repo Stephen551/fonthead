@@ -58,12 +58,40 @@ const ACCENT_FACES = {
   'accents-mono-consolas': FACES['mono-consolas'],
 };
 
+// Fresh accented test set (Prompt 7 Part C): three faces not used in the tuning
+// set, each in Layout X (five standard rows + four accent rows, lowercase before
+// capitals) and Layout Y (only those four accent rows, no height reference).
+const ACCENT_TEST_EXTRA_ROWS = [
+  'óòôõöúùûüýÿñç',
+  'áàâãäåéèêëíìîï',
+  'ÓÒÔÕÖÚÙÛÜÝŸÑÇ',
+  'ÁÀÂÃÄÅÉÈÊËÍÌÎÏ',
+];
+const ACCENT_TEST_LAYOUT_X = [...ROWS.slice(0, 5), ...ACCENT_TEST_EXTRA_ROWS];
+const ACCENT_TEST_LAYOUT_Y = [...ACCENT_TEST_EXTRA_ROWS];
+const ACCENT_TEST_FACES = {
+  'serif-italic-times': FACES['serif-italic-times'],
+  'rounded-comic': FACES['rounded-comic'],
+  'light-segoe': FACES['light-segoe'],
+};
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 100, height: 100 } });
 await page.setContent('<body></body>');
 
 const results = await page.evaluate(
-  async ({ faces, rows, titledFaces, titleText, captionText, accentFaces, accentRows }) => {
+  async ({
+    faces,
+    rows,
+    titledFaces,
+    titleText,
+    captionText,
+    accentFaces,
+    accentRows,
+    accentTestFaces,
+    accentTestLayoutX,
+    accentTestLayoutY,
+  }) => {
     const made = {};
     const skipped = [];
     const hasFace = (family) => {
@@ -160,7 +188,22 @@ const results = await page.evaluate(
       }
       madeAccents[name] = renderSheet(spec, null, accentRows, 300, 0.68);
     }
-    return { made, madeTitled, madeAccents, skipped };
+    const madeAccentTests = {};
+    for (const [faceKey, spec] of Object.entries(accentTestFaces)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(`accents-test-${faceKey}`);
+        continue;
+      }
+      madeAccentTests[`accents-test-${faceKey}-x`] = {
+        b64: renderSheet(spec, null, accentTestLayoutX, 300, 0.68),
+        truth: accentTestLayoutX,
+      };
+      madeAccentTests[`accents-test-${faceKey}-y`] = {
+        b64: renderSheet(spec, null, accentTestLayoutY, 300, 0.68),
+        truth: accentTestLayoutY,
+      };
+    }
+    return { made, madeTitled, madeAccents, madeAccentTests, skipped };
   },
   {
     faces: FACES,
@@ -170,29 +213,41 @@ const results = await page.evaluate(
     captionText: TITLED_CAPTION,
     accentFaces: ACCENT_FACES,
     accentRows: ACCENT_ROWS,
+    accentTestFaces: ACCENT_TEST_FACES,
+    accentTestLayoutX: ACCENT_TEST_LAYOUT_X,
+    accentTestLayoutY: ACCENT_TEST_LAYOUT_Y,
   },
 );
 
 const titledOnly = process.argv.includes('--titled-only');
 const accentsOnly = process.argv.includes('--accents-only');
+const accentsTestOnly = process.argv.includes('--accents-test-only');
+const anySubset = titledOnly || accentsOnly || accentsTestOnly;
 const written = [];
-if (!titledOnly && !accentsOnly) {
+if (!anySubset) {
   for (const [name, b64] of Object.entries(results.made)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
     written.push(name);
   }
 }
-if (!accentsOnly) {
+if (!anySubset || titledOnly) {
   for (const [name, b64] of Object.entries(results.madeTitled)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
     writeFileSync(`${OUT}/${name}.txt`, TITLED_TRUTH.join('\n') + '\n', 'utf8');
     written.push(name);
   }
 }
-if (!titledOnly) {
+if (!anySubset || accentsOnly) {
   for (const [name, b64] of Object.entries(results.madeAccents)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
     writeFileSync(`${OUT}/${name}.txt`, ACCENT_ROWS.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+if (!anySubset || accentsTestOnly) {
+  for (const [name, entry] of Object.entries(results.madeAccentTests)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(entry.b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, entry.truth.join('\n') + '\n', 'utf8');
     written.push(name);
   }
 }
