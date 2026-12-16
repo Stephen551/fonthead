@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from '../src/lib/charsets';
 import { DEFAULT_CHAR_LINES, guessCharsetDetail, guessCharsetFromRows } from '../src/lib/maker';
 import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
-import { classifyRows, groupMarkBands } from '../src/lib/sheet-reader-plan';
+import { classifyRows, groupMarkBands, mergePlanWithGuess } from '../src/lib/sheet-reader-plan';
 
 const blanks = (n: number) => UNASSIGNED_CHAR.repeat(n);
 
@@ -116,9 +116,21 @@ describe('classifyRows', () => {
     ]);
   });
 
-  it('Case G: rejects a known match when the cell count is outside tolerance', () => {
+  it('Case G: accepts a near-perfect reading even when the cell count is outside tolerance', () => {
     expect(classifyRows([{ text: 'ABCDEFGHIJKLM', cells: 20 }])).toEqual([
-      { kind: 'unnamed', line: blanks(20) },
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[0] },
+    ]);
+  });
+
+  it('Case L: waives the cell count check when similarity is at least 0.9', () => {
+    expect(classifyRows([{ text: 'ABCDEFGHIFKLM', cells: 9 }])).toEqual([
+      { kind: 'known', line: SPLIT_ALPHABET_ROWS[0] },
+    ]);
+  });
+
+  it('Case M: still enforces the cell count check when similarity is below 0.9', () => {
+    expect(classifyRows([{ text: 'ABCDEFGXXXKLM', cells: 9 }])).toEqual([
+      { kind: 'unnamed', line: blanks(9) },
     ]);
   });
 
@@ -156,6 +168,123 @@ describe('classifyRows', () => {
     expect(classifyRows([{ text: 'Letters, Numbers & Multilingual Diacritics', cells: 40 }])).toEqual([
       { kind: 'words' },
     ]);
+  });
+});
+
+describe('mergePlanWithGuess', () => {
+  it('P1: falls back to guess when all rows are unnamed', () => {
+    expect(
+      mergePlanWithGuess(
+        [
+          { kind: 'unnamed', line: blanks(17) },
+          { kind: 'unnamed', line: blanks(17) },
+        ],
+        2,
+        2,
+        ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ'],
+      ),
+    ).toEqual({ use: 'guess' });
+  });
+
+  it('P2: fills an unnamed row from a letter/digit guess when counts match and no words rows exist', () => {
+    const classified = [
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'unnamed' as const, line: blanks(13) },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[2] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[3] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[4] },
+      { kind: 'known' as const, line: MARK_PRESET_ROWS[5] },
+    ];
+    const guess = [
+      SPLIT_ALPHABET_ROWS[0],
+      SPLIT_ALPHABET_ROWS[1],
+      SPLIT_ALPHABET_ROWS[2],
+      SPLIT_ALPHABET_ROWS[3],
+      SPLIT_ALPHABET_ROWS[4],
+      '!?@#$%^&*()-',
+    ];
+    expect(mergePlanWithGuess(classified, 6, 6, guess)).toEqual({
+      use: 'reader',
+      lines: [
+        SPLIT_ALPHABET_ROWS[0],
+        SPLIT_ALPHABET_ROWS[1],
+        SPLIT_ALPHABET_ROWS[2],
+        SPLIT_ALPHABET_ROWS[3],
+        SPLIT_ALPHABET_ROWS[4],
+        MARK_PRESET_ROWS[5],
+      ],
+      wordsRows: [],
+    });
+  });
+
+  it('P3: keeps an unnamed row blank when the guess for that row is symbols', () => {
+    const classified = [
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'unnamed' as const, line: blanks(13) },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[2] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[3] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[4] },
+      { kind: 'known' as const, line: MARK_PRESET_ROWS[5] },
+    ];
+    const guess = [
+      SPLIT_ALPHABET_ROWS[0],
+      '!?@#$%^&*()-_',
+      SPLIT_ALPHABET_ROWS[2],
+      SPLIT_ALPHABET_ROWS[3],
+      SPLIT_ALPHABET_ROWS[4],
+      '!?@#$%^&*()-',
+    ];
+    expect(mergePlanWithGuess(classified, 6, 6, guess)).toEqual({
+      use: 'reader',
+      lines: [
+        SPLIT_ALPHABET_ROWS[0],
+        blanks(13),
+        SPLIT_ALPHABET_ROWS[2],
+        SPLIT_ALPHABET_ROWS[3],
+        SPLIT_ALPHABET_ROWS[4],
+        MARK_PRESET_ROWS[5],
+      ],
+      wordsRows: [],
+    });
+  });
+
+  it('P4: keeps unnamed rows blank and reports wordsRows when grouped and detected counts differ', () => {
+    const classified = [
+      { kind: 'words' as const },
+      { kind: 'words' as const },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[1] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[2] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[3] },
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[4] },
+      { kind: 'unnamed' as const, line: blanks(17) },
+      { kind: 'unnamed' as const, line: blanks(18) },
+      { kind: 'unnamed' as const, line: blanks(12) },
+    ];
+    expect(mergePlanWithGuess(classified, 10, 12, SPLIT_ALPHABET_ROWS)).toEqual({
+      use: 'reader',
+      lines: [
+        ...SPLIT_ALPHABET_ROWS,
+        blanks(17),
+        blanks(18),
+        blanks(12),
+      ],
+      wordsRows: [0, 1],
+    });
+  });
+
+  it('P5: keeps an unnamed row blank when the guess collides with an already placed known row', () => {
+    const classified = [
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'unnamed' as const, line: blanks(13) },
+    ];
+    expect(
+      mergePlanWithGuess(classified, 2, 2, [SPLIT_ALPHABET_ROWS[0], SPLIT_ALPHABET_ROWS[0]]),
+    ).toEqual({
+      use: 'reader',
+      lines: [SPLIT_ALPHABET_ROWS[0], blanks(13)],
+      wordsRows: [],
+    });
   });
 });
 

@@ -7,6 +7,7 @@ import { UNASSIGNED_CHAR } from './maker-checks';
 export const MARK_BAND_MAX_HEIGHT_RATIO = 0.55;
 export const MARK_BAND_MAX_GAP_RATIO = 0.35;
 export const KNOWN_ROW_MIN_SIMILARITY = 0.75;
+export const KNOWN_ROW_CELL_CHECK_WAIVED_AT = 0.9;
 export const WORDS_MIN_LETTERS = 6;
 export const WORDS_MIN_SEPARATED_REPEATS = 3;
 
@@ -196,11 +197,11 @@ export function classifyRows(rows: ReadRowInput[]): ClassifiedRow[] {
         chosenLine = cand.line;
       }
 
-      const candLen = Array.from(refLine).length;
-      if (Math.abs(candLen - row.cells) > tolerance(refLine)) continue;
-
       const sim = similarity(compareText, refLine);
       if (sim < KNOWN_ROW_MIN_SIMILARITY) continue;
+
+      const candLen = Array.from(refLine).length;
+      if (sim < KNOWN_ROW_CELL_CHECK_WAIVED_AT && Math.abs(candLen - row.cells) > tolerance(refLine)) continue;
 
       const lenDiff = Math.abs(candLen - textLen);
       if (!best) {
@@ -234,6 +235,55 @@ export function classifyRows(rows: ReadRowInput[]): ClassifiedRow[] {
   }
 
   return out;
+}
+
+export type MergedReaderPlan =
+  | { use: 'guess' }
+  | { use: 'reader'; lines: string[]; wordsRows: number[] };
+
+function isLettersOrDigitsOnly(line: string): boolean {
+  return line.length > 0 && !line.includes(UNASSIGNED_CHAR) && (/^[A-Za-z]+$/.test(line) || /^[0-9]+$/.test(line));
+}
+
+/** Merge classified reader rows with today's shape-based guess, row by row. */
+export function mergePlanWithGuess(
+  classified: ClassifiedRow[],
+  groupedRowCount: number,
+  detectedRowCount: number,
+  guessLines: string[],
+): MergedReaderPlan {
+  if (!classified.some((r) => r.kind === 'known' || r.kind === 'words')) {
+    return { use: 'guess' };
+  }
+
+  const wordsRows: number[] = [];
+  const lines: string[] = [];
+  const usedChars = new Set<string>();
+
+  for (let i = 0; i < classified.length; i++) {
+    const r = classified[i];
+    if (r.kind === 'words') {
+      wordsRows.push(i);
+      continue;
+    }
+    lines.push(r.line);
+    if (r.kind === 'known') {
+      for (const ch of r.line) usedChars.add(ch);
+    }
+  }
+
+  if (wordsRows.length === 0 && groupedRowCount === detectedRowCount) {
+    for (let i = 0; i < classified.length; i++) {
+      if (classified[i].kind !== 'unnamed') continue;
+      const guessLine = guessLines[i];
+      if (!guessLine || !isLettersOrDigitsOnly(guessLine)) continue;
+      if ([...guessLine].some((ch) => usedChars.has(ch))) continue;
+      lines[i] = guessLine;
+      for (const ch of guessLine) usedChars.add(ch);
+    }
+  }
+
+  return { use: 'reader', lines, wordsRows };
 }
 
 /** Whether today's shape-based guess is trusted without falling back to the

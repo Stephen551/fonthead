@@ -980,7 +980,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const shadowOn = typeof localStorage !== 'undefined' && localStorage.getItem('fh-test-reader-shadow') === '1';
       const runReaderShadow = async () => {
         try {
-          const [{ readSheetRows }, { classifyRows, evaluateGuessTrust, groupMarkBands }] = await Promise.all([
+          const [{ readSheetRows }, { classifyRows, evaluateGuessTrust, groupMarkBands, mergePlanWithGuess }] = await Promise.all([
             import('../lib/sheet-reader'),
             import('../lib/sheet-reader-plan'),
           ]);
@@ -991,12 +991,23 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           const readerCharset = classified
             .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
             .map((r) => r.line);
+          const merged = mergePlanWithGuess(classified, grouped.length, geom.rows.length, guessDetail.lines);
+          const combinedCharset = trust.trusted
+            ? guessDetail.lines
+            : merged.use === 'reader'
+              ? merged.lines
+              : guessDetail.lines;
           (window as unknown as { __readerShadow?: unknown }).__readerShadow = {
             trusted: trust.trusted,
             hasBlank: trust.hasBlank,
             bankGuessed: trust.bankGuessed,
             fitsRows: trust.fitsRows,
             charset: readerCharset,
+            mergedUse: merged.use,
+            mergedCharset: merged.use === 'reader' ? merged.lines : guessDetail.lines,
+            wordsRows: merged.use === 'reader' ? merged.wordsRows : [],
+            combinedCharset,
+            combinedMappingProblems: mappingProblems(combinedCharset),
             kinds: classified.map((r) => r.kind),
             mappingProblems: mappingProblems(readerCharset),
             texts: readings.map((r) => r.text),
