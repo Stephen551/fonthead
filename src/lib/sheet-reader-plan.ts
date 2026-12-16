@@ -1,0 +1,250 @@
+import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from './charsets';
+import { charsetFitsRows, tolerance } from './charset-layouts';
+import { DEFAULT_CHAR_LINES } from './maker';
+import { UNASSIGNED_CHAR } from './maker-checks';
+
+// Fixed thresholds verified against the 23-sheet scoreboard. Do not tune.
+export const MARK_BAND_MAX_HEIGHT_RATIO = 0.55;
+export const MARK_BAND_MAX_GAP_RATIO = 0.35;
+export const KNOWN_ROW_MIN_SIMILARITY = 0.75;
+export const WORDS_MIN_LETTERS = 6;
+export const WORDS_MIN_SEPARATED_REPEATS = 3;
+
+export interface DetectedRowBand {
+  y0: number;
+  y1: number;
+  cells: number;
+}
+
+export interface ReadRowInput {
+  text: string;
+  cells: number;
+}
+
+export type ClassifiedRow =
+  | { kind: 'known'; line: string }
+  | { kind: 'words' }
+  | { kind: 'unnamed'; line: string };
+
+export interface GuessTrust {
+  trusted: boolean;
+  hasBlank: boolean;
+  bankGuessed: boolean;
+  fitsRows: boolean;
+}
+
+/** Combine a thin detached accent-mark band with the letter band directly below
+ *  it. Each band joins at most one other band. */
+export function groupMarkBands(bands: DetectedRowBand[]): DetectedRowBand[] {
+  const out: DetectedRowBand[] = [];
+  for (let i = 0; i < bands.length; i++) {
+    const cur = bands[i];
+    const next = bands[i + 1];
+    if (next) {
+      const curH = cur.y1 - cur.y0;
+      const nextH = next.y1 - next.y0;
+      const gap = next.y0 - cur.y1;
+      if (
+        nextH > 0 &&
+        curH <= nextH * MARK_BAND_MAX_HEIGHT_RATIO &&
+        gap <= nextH * MARK_BAND_MAX_GAP_RATIO
+      ) {
+        out.push({ y0: cur.y0, y1: next.y1, cells: next.cells });
+        i++;
+        continue;
+      }
+    }
+    out.push({ y0: cur.y0, y1: cur.y1, cells: cur.cells });
+  }
+  return out;
+}
+
+function normalizeReadText(text: string): string {
+  return text
+    .normalize('NFC')
+    .replace(/\s+/g, '')
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"');
+}
+
+function editDistance(a: string[], b: string[]): number {
+  const m = a.length;
+  const n = b.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+  let prev = new Array<number>(n + 1);
+  let curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j++) prev[j] = j;
+  for (let i = 1; i <= m; i++) {
+    curr[0] = i;
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[n];
+}
+
+function similarity(a: string, b: string): number {
+  const aChars = Array.from(a);
+  const bChars = Array.from(b);
+  const maxLen = Math.max(aChars.length, bChars.length);
+  if (maxLen === 0) return 0;
+  return 1 - editDistance(aChars, bChars) / maxLen;
+}
+
+function isAvailable(line: string, placed: Set<string>): boolean {
+  for (const ch of line) {
+    if (placed.has(ch)) return false;
+  }
+  return true;
+}
+
+function isWordsRow(normalized: string): boolean {
+  const letters = Array.from(normalized)
+    .filter((ch) => /\p{L}/u.test(ch))
+    .map((ch) => ch.toLowerCase());
+  if (letters.length < WORDS_MIN_LETTERS) return false;
+
+  const firstIdx = new Map<string, number>();
+  const lastIdx = new Map<string, number>();
+  for (let i = 0; i < letters.length; i++) {
+    const ch = letters[i];
+    if (!firstIdx.has(ch)) firstIdx.set(ch, i);
+    lastIdx.set(ch, i);
+  }
+
+  let separatedRepeats = 0;
+  for (const [ch, first] of firstIdx) {
+    const last = lastIdx.get(ch)!;
+    if (last <= first + 1) continue;
+    for (let k = first + 1; k < last; k++) {
+      if (letters[k] !== ch) {
+        separatedRepeats++;
+        break;
+      }
+    }
+  }
+  return separatedRepeats >= WORDS_MIN_SEPARATED_REPEATS;
+}
+
+type Candidate =
+  | { kind: 'family'; upper: string; lower: string }
+  | { kind: 'fixed'; line: string };
+
+const CANDIDATES: Candidate[] = [
+  { kind: 'family', upper: SPLIT_ALPHABET_ROWS[0], lower: SPLIT_ALPHABET_ROWS[2] },
+  { kind: 'family', upper: SPLIT_ALPHABET_ROWS[1], lower: SPLIT_ALPHABET_ROWS[3] },
+  { kind: 'family', upper: DEFAULT_CHAR_LINES[0], lower: DEFAULT_CHAR_LINES[1] },
+  { kind: 'fixed', line: SPLIT_ALPHABET_ROWS[4] },
+  { kind: 'fixed', line: DEFAULT_CHAR_LINES[3] },
+  { kind: 'fixed', line: MARK_PRESET_ROWS[5] },
+  { kind: 'fixed', line: SYMBOL_PRESET_ROWS[5] },
+  { kind: 'fixed', line: SYMBOL_PRESET_ROWS[6] },
+];
+
+function chooseFamilyLine(
+  upper: string,
+  lower: string,
+  upperAvail: boolean,
+  lowerAvail: boolean,
+  normalized: string,
+): string {
+  if (upperAvail && !lowerAvail) return upper;
+  if (!upperAvail && lowerAvail) return lower;
+  let upperCount = 0;
+  let lowerCount = 0;
+  for (const ch of normalized) {
+    if (/\p{Lu}/u.test(ch)) upperCount++;
+    else if (/\p{Ll}/u.test(ch)) lowerCount++;
+  }
+  return upperCount >= lowerCount ? upper : lower;
+}
+
+/** Classify grouped rows into known preset/alphabet rows, non-character words
+ *  rows (titles/captions), or unnamed rows padded with □. */
+export function classifyRows(rows: ReadRowInput[]): ClassifiedRow[] {
+  const placed = new Set<string>();
+  const out: ClassifiedRow[] = [];
+
+  for (const row of rows) {
+    const normalized = normalizeReadText(row.text);
+    const textLen = Array.from(normalized).length;
+
+    let best: { line: string; sim: number; lenDiff: number } | null = null;
+    let tied = false;
+
+    for (const cand of CANDIDATES) {
+      let refLine: string;
+      let compareText: string;
+      let chosenLine: string;
+
+      if (cand.kind === 'family') {
+        const upperAvail = isAvailable(cand.upper, placed);
+        const lowerAvail = isAvailable(cand.lower, placed);
+        if (!upperAvail && !lowerAvail) continue;
+        refLine = cand.upper;
+        compareText = normalized.toUpperCase();
+        chosenLine = chooseFamilyLine(cand.upper, cand.lower, upperAvail, lowerAvail, normalized);
+      } else {
+        if (!isAvailable(cand.line, placed)) continue;
+        refLine = cand.line;
+        compareText = normalized;
+        chosenLine = cand.line;
+      }
+
+      const candLen = Array.from(refLine).length;
+      if (Math.abs(candLen - row.cells) > tolerance(refLine)) continue;
+
+      const sim = similarity(compareText, refLine);
+      if (sim < KNOWN_ROW_MIN_SIMILARITY) continue;
+
+      const lenDiff = Math.abs(candLen - textLen);
+      if (!best) {
+        best = { line: chosenLine, sim, lenDiff };
+        tied = false;
+      } else if (sim > best.sim + 1e-12) {
+        best = { line: chosenLine, sim, lenDiff };
+        tied = false;
+      } else if (Math.abs(sim - best.sim) <= 1e-12) {
+        if (lenDiff < best.lenDiff) {
+          best = { line: chosenLine, sim, lenDiff };
+          tied = false;
+        } else if (lenDiff === best.lenDiff) {
+          tied = true;
+        }
+      }
+    }
+
+    if (best && !tied) {
+      for (const ch of best.line) placed.add(ch);
+      out.push({ kind: 'known', line: best.line });
+      continue;
+    }
+
+    if (isWordsRow(normalized)) {
+      out.push({ kind: 'words' });
+      continue;
+    }
+
+    out.push({ kind: 'unnamed', line: UNASSIGNED_CHAR.repeat(Math.max(row.cells, 1)) });
+  }
+
+  return out;
+}
+
+/** Whether today's shape-based guess is trusted without falling back to the
+ *  reader: no □ blanks, no PUNCT_BANK fallback rows, and row counts fit. */
+export function evaluateGuessTrust(lines: string[], bankGuessed: boolean, cellsPerRow: number[]): GuessTrust {
+  const hasBlank = lines.some((l) => l.includes(UNASSIGNED_CHAR));
+  const fitsRows = charsetFitsRows(lines, cellsPerRow);
+  return {
+    trusted: !hasBlank && !bankGuessed && fitsRows,
+    hasBlank,
+    bankGuessed,
+    fitsRows,
+  };
+}

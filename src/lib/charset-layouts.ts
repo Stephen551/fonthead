@@ -44,7 +44,7 @@ const isSymbolRow = (line: string) => !/[A-Za-z0-9]/.test(line);
  *  digits slice cleanly, give or take a touching pair or a split letter.
  *  Ornate symbols over-count (guessCharsetFromRows says the same), so symbol
  *  rows get more room. */
-function tolerance(line: string): number {
+export function tolerance(line: string): number {
   const n = [...line].length;
   return isSymbolRow(line) ? Math.max(3, Math.round(n * 0.35)) : Math.max(1, Math.round(n * 0.15));
 }
