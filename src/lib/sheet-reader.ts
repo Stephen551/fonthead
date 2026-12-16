@@ -24,7 +24,7 @@ export interface RowReading {
   score: number;
 }
 
-interface LoadedReader {
+export interface LoadedReader {
   session: ort.InferenceSession;
   vocab: string[];
   inputName: string;
@@ -194,6 +194,46 @@ export async function readSheetRows(
     loadMs,
     readMs: Math.round(performance.now() - t0),
   };
+}
+
+/** Run the loaded PP-OCRv5 recognition model on a prepared canvas strip
+ *  (e.g. a single bare letter or accented character centered on paper). */
+export async function readCanvasStrip(
+  reader: LoadedReader,
+  strip: HTMLCanvasElement,
+): Promise<RowReading> {
+  const sw = Math.max(1, strip.width);
+  const sh = Math.max(1, strip.height);
+  const targetW = Math.max(MIN_WIDTH, Math.round((sw / sh) * TARGET_HEIGHT));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = TARGET_HEIGHT;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas context unavailable for strip reader');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetW, TARGET_HEIGHT);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(strip, 0, 0, sw, sh, 0, 0, targetW, TARGET_HEIGHT);
+
+  const rgba = ctx.getImageData(0, 0, targetW, TARGET_HEIGHT).data;
+  const plane = TARGET_HEIGHT * targetW;
+  const data = new Float32Array(3 * plane);
+  for (let i = 0; i < plane; i++) {
+    const p = i * 4;
+    data[i] = (rgba[p + 2] / 255 - 0.5) / 0.5;
+    data[plane + i] = (rgba[p + 1] / 255 - 0.5) / 0.5;
+    data[2 * plane + i] = (rgba[p] / 255 - 0.5) / 0.5;
+  }
+
+  const input = new ort.Tensor('float32', data, [1, 3, TARGET_HEIGHT, targetW]);
+  const outputs = await reader.session.run({ [reader.inputName]: input });
+  const outTensor = outputs[reader.outputName];
+  const reading = decodeGreedyCtc(outTensor, reader.vocab);
+  input.dispose();
+  outTensor.dispose();
+  return reading;
 }
 
 function medianChannel(values: number[]): number {

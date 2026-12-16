@@ -9,13 +9,18 @@ import { resolve } from 'node:path';
 const args = process.argv.slice(2);
 const check = args.includes('--check');
 const reader = args.includes('--reader');
-const unknown = args.filter((a) => a !== '--check' && a !== '--reader');
+const tuning = args.includes('--tuning');
+const unknown = args.filter((a) => a !== '--check' && a !== '--reader' && a !== '--tuning');
 if (unknown.length > 0) {
-  console.error(`Unknown argument(s): ${unknown.join(' ')}. Supported: --check, --reader`);
+  console.error(`Unknown argument(s): ${unknown.join(' ')}. Supported: --check, --reader, --tuning`);
   process.exit(2);
 }
 if (check && reader) {
   console.error('Cannot combine --check and --reader.');
+  process.exit(2);
+}
+if (tuning && !reader) {
+  console.error('--tuning can only be used with --reader.');
   process.exit(2);
 }
 
@@ -29,6 +34,7 @@ const result = spawnSync(
     env: {
       ...process.env,
       CHARSET_SCORE_MODE: mode,
+      CHARSET_SCORE_FILTER: tuning ? 'tuning' : '',
     },
   },
 );
