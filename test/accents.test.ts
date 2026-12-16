@@ -42,6 +42,22 @@ describe('accented Latin input and placement', () => {
     expect(mergeAccentBands([[0, 100], [150, 250]], ['é'])).toEqual([[0, 100], [150, 250]]);
     expect(mergeAccentBands([[0, 10], [100, 200]], ['é'])).toEqual([[0, 10], [100, 200]]);
   });
+
+  it('lets an all-blank line absorb a thin accent band above it without swallowing tall or below bands', () => {
+    const withThinAbove = [[0, 100], [150, 165], [185, 285]];
+    expect(mergeAccentBands(withThinAbove, ['ABC', '□□□'])).toEqual([[0, 100], [150, 285]]);
+    // Does not absorb a tall band above it (height 70 > 0.55 * 100).
+    const withTallAbove = [[0, 100], [120, 190], [200, 300]];
+    expect(mergeAccentBands(withTallAbove, ['ABC', '□□□'])).toEqual(withTallAbove);
+    // Does not absorb a thin band below it.
+    const withThinBelow = [[0, 100], [150, 250], [260, 275]];
+    expect(mergeAccentBands(withThinBelow, ['ABC', '□□□'])).toEqual(withThinBelow);
+    // Mixed □ + non-blank line stays unchanged.
+    expect(mergeAccentBands(withThinAbove, ['ABC', 'A□□'])).toBe(withThinAbove);
+    // Equal band and line counts return the input unchanged.
+    const equalBands = [[0, 100], [150, 250]];
+    expect(mergeAccentBands(equalBands, ['ABC', '□□□'])).toBe(equalBands);
+  });
   it('normalizes pasted decomposed characters before counting cells', () => {
     expect(parseCharset('e\u0301n\u0303u\u0308c\u0327\nA\u0308')).toEqual(['éñüç', 'Ä']);
   });

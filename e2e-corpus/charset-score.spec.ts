@@ -326,6 +326,11 @@ interface ReaderShadowPayload {
   bankGuessed?: boolean;
   fitsRows?: boolean;
   charset?: string[];
+  mergedUse?: 'guess' | 'reader';
+  mergedCharset?: string[];
+  wordsRows?: number[];
+  combinedCharset?: string[];
+  combinedMappingProblems?: string[];
   kinds?: Array<'known' | 'words' | 'unnamed'>;
   mappingProblems?: string[];
   texts?: string[];
@@ -510,8 +515,8 @@ test.describe.serial('charset naming scoreboard', () => {
         );
 
         const trusted = !!shadow?.trusted;
-        const combinedRows = trusted ? makerRows : readerRows;
-        const combinedProblems = trusted ? mappingProblems(makerRows) : readerProblems;
+        const combinedRows = shadow?.combinedCharset ?? (trusted ? makerRows : readerRows);
+        const combinedProblems = shadow?.combinedMappingProblems ?? (trusted ? mappingProblems(makerRows) : readerProblems);
         const combinedScore = scoreSheet(
           entry.name,
           combinedRows,

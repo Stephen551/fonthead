@@ -32,36 +32,43 @@ const FACES = {
 
 const ROWS = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789', ".,!?:;'-&@#"];
 
+// Titled sheets: a title line, a smaller caption line, then the six standard
+// ROWS, using faces already in FACES. Truth files mark the two header lines ~.
+const TITLED_TITLE = 'My Handwriting Font Alphabet';
+const TITLED_CAPTION = 'Letters, Numbers and Punctuation';
+const TITLED_FACES = {
+  'titled-georgia': FACES['serif-georgia'],
+  'titled-script': FACES['script-segoe'],
+};
+const TITLED_TRUTH = ['~', '~', ...ROWS];
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 100, height: 100 } });
 await page.setContent('<body></body>');
 
 const results = await page.evaluate(
-  async ({ faces, rows }) => {
+  async ({ faces, rows, titledFaces, titleText, captionText }) => {
     const made = {};
     const skipped = [];
-    for (const [name, spec] of Object.entries(faces)) {
+    const hasFace = (family) => {
       // probe: a real face measures differently from the generic fallback
       const probeCanvas = document.createElement('canvas');
       const pctx = probeCanvas.getContext('2d');
       const probeStr = 'mWQil10';
-      pctx.font = `100px '${spec.family}'`;
+      pctx.font = `100px '${family}'`;
       const a = pctx.measureText(probeStr).width;
       pctx.font = `100px serif`;
       const b = pctx.measureText(probeStr).width;
       pctx.font = `100px sans-serif`;
       const c = pctx.measureText(probeStr).width;
-      if (Math.abs(a - b) < 0.5 || Math.abs(a - c) < 0.5) {
-        // suspicious: could be a fallback; require it to differ from both
-        if (Math.abs(a - b) < 0.5 && Math.abs(a - c) < 0.5) {
-          skipped.push(name);
-          continue;
-        }
-      }
+      return !(Math.abs(a - b) < 0.5 && Math.abs(a - c) < 0.5);
+    };
 
+    const renderSheet = (spec, header) => {
       const W = 2200;
       const rowH = 265;
-      const top = 70;
+      const headerH = header ? 390 : 0;
+      const top = 70 + headerH;
       const H = top + rows.length * rowH + 40;
       const canvas = document.createElement('canvas');
       canvas.width = W;
@@ -74,6 +81,27 @@ const results = await page.evaluate(
       ctx.textBaseline = 'alphabetic';
       const style = spec.style || 'normal';
       const weight = spec.weight || 700;
+
+      if (header) {
+        let titleSize = 120;
+        ctx.font = `${style} ${weight} ${titleSize}px '${spec.family}'`;
+        const titleW = ctx.measureText(header.title).width || 1;
+        if (titleW > W * 0.86) {
+          titleSize = Math.floor((titleSize * W * 0.86) / titleW);
+          ctx.font = `${style} ${weight} ${titleSize}px '${spec.family}'`;
+        }
+        ctx.fillText(header.title, W / 2, 185);
+
+        let capSize = 72;
+        ctx.font = `normal 400 ${capSize}px sans-serif`;
+        const capW = ctx.measureText(header.caption).width || 1;
+        if (capW > W * 0.84) {
+          capSize = Math.floor((capSize * W * 0.84) / capW);
+          ctx.font = `normal 400 ${capSize}px sans-serif`;
+        }
+        ctx.fillText(header.caption, W / 2, 315);
+      }
+
       rows.forEach((row, r) => {
         const baseline = top + r * rowH + rowH * 0.62;
         const n = row.length;
@@ -91,16 +119,39 @@ const results = await page.evaluate(
           ctx.fillText(row[i], i * cellW + cellW / 2, baseline);
         }
       });
-      made[name] = canvas.toDataURL('image/png').split(',')[1];
+      return canvas.toDataURL('image/png').split(',')[1];
+    };
+
+    for (const [name, spec] of Object.entries(faces)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      made[name] = renderSheet(spec, null);
     }
-    return { made, skipped };
+    const madeTitled = {};
+    for (const [name, spec] of Object.entries(titledFaces)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeTitled[name] = renderSheet(spec, { title: titleText, caption: captionText });
+    }
+    return { made, madeTitled, skipped };
   },
-  { faces: FACES, rows: ROWS },
+  { faces: FACES, rows: ROWS, titledFaces: TITLED_FACES, titleText: TITLED_TITLE, captionText: TITLED_CAPTION },
 );
 
-for (const [name, b64] of Object.entries(results.made)) {
-  writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+const titledOnly = process.argv.includes('--titled-only');
+if (!titledOnly) {
+  for (const [name, b64] of Object.entries(results.made)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+  }
 }
-console.log(`written: ${Object.keys(results.made).join(', ')}`);
+for (const [name, b64] of Object.entries(results.madeTitled)) {
+  writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+  writeFileSync(`${OUT}/${name}.txt`, TITLED_TRUTH.join('\n') + '\n', 'utf8');
+}
+console.log(`written: ${[...(titledOnly ? [] : Object.keys(results.made)), ...Object.keys(results.madeTitled)].join(', ')}`);
 if (results.skipped.length) console.log(`skipped (face not installed): ${results.skipped.join(', ')}`);
 await browser.close();

@@ -2,11 +2,11 @@
   "sheets": [
     {
       "name": "black-script",
-      "outcome": "WRONG_SILENT",
-      "rank": 4,
-      "correct": 62,
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 74,
       "blank": 0,
-      "wrong": 12,
+      "wrong": 0,
       "makerRows": 6,
       "truthRows": 6,
       "alert": ""
@@ -166,6 +166,28 @@
       "alert": ""
     },
     {
+      "name": "corpus/titled-georgia",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/titled-script",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
       "name": "elegant-calligraphy-sheet",
       "outcome": "EXACT",
       "rank": 1,
@@ -178,11 +200,11 @@
     },
     {
       "name": "elegant-script",
-      "outcome": "WRONG_SILENT",
-      "rank": 4,
-      "correct": 62,
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 74,
       "blank": 0,
-      "wrong": 12,
+      "wrong": 0,
       "makerRows": 6,
       "truthRows": 6,
       "alert": ""
@@ -244,15 +266,15 @@
     }
   ],
   "totals": {
-    "sheets": 22,
+    "sheets": 24,
     "outcomes": {
-      "EXACT": 18,
+      "EXACT": 22,
       "BLANKS": 0,
       "WRONG_FLAGGED": 2,
-      "WRONG_SILENT": 2
+      "WRONG_SILENT": 0
     },
-    "correct": 1514,
+    "correct": 1684,
     "blank": 55,
-    "wrong": 227
+    "wrong": 203
   }
 }

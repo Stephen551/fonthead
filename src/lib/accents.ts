@@ -50,13 +50,15 @@ export function validateCharset(lines: string[]): string[] {
  * Dynamic programming keeps consecutive rows in order and refuses an
  * incomplete fit. A punctuation row or a second full letter row cannot be
  * swallowed as a mark merely to satisfy the expected count. */
+const isAllBlank = (line: string) => line.length > 0 && [...line].every(c => c === '□');
+
 export function mergeAccentBands(bands: number[][], lines: string[]): number[][] {
-  if (bands.length <= lines.length || !lines.some(l => [...l].some(c => latinAccent(c)))) return bands;
+  if (bands.length <= lines.length || !lines.some(l => isAllBlank(l) || [...l].some(c => latinAccent(c)))) return bands;
   type Fit = { cost: number; rows: number[][] };
   let states = new Map<number, Fit>([[0, { cost: 0, rows: [] }]]);
   for (const line of lines) {
     const marks = [...line].map(latinAccent).filter(Boolean);
-    const above = marks.some(m => m!.above), below = marks.some(m => m!.below);
+    const above = isAllBlank(line) || marks.some(m => m!.above), below = marks.some(m => m!.below);
     const next = new Map<number, Fit>();
     for (const [start, fit] of states) for (let end = start + 1; end <= Math.min(bands.length, start + 5); end++) {
       const group = bands.slice(start, end);
