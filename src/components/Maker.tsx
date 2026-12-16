@@ -44,7 +44,7 @@ import {
   type SlicerKind,
   type Glyph,
 } from '../lib/maker';
-import { dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, UNASSIGNED_CHAR, variationRowPlan } from '../lib/maker-checks';
+import { blankBuildPlan, dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, UNASSIGNED_CHAR, variationRowPlan } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
 import { analyticsEventFields, syncAnalyticsExclusion } from '../lib/analytics-session';
 import BugReport from './BugReport';
@@ -152,6 +152,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const [keptCharset, setKeptCharset] = useState<{ sheet: unknown; lines: string } | null>(null);
   const [knownSample, setKnownSample] = useState(false);
   const [fontChecks, setFontChecks] = useState<BuiltFontChecks | null>(null);
+  const [builtBlankInfo, setBuiltBlankInfo] = useState<{ named: number; blank: number } | null>(null);
   const builtRowsRef = useRef<string[]>([]);
   const builtKindRef = useRef<Kind>('mono');
   const sampleImagesRef = useRef(new WeakSet<HTMLImageElement | ImageBitmap>());
@@ -237,12 +238,19 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const [rowErr, setRowErr] = useState('');
   const [rowSlicerSel, setRowSlicerSel] = useState<Record<string, SlicerKind>>({});
   const traceOpts = { ...TRACE_PRESETS[preset], fineDetail };
-  const mappingErrors = mappingProblems(parseCharset(charsetText), sheet ? sheetRowCount(sheet.geom.rows.map(r => [r.y0, r.y1]), parseCharset(charsetText)) : undefined);
-  const mappingChanged = kind !== builtKindRef.current || JSON.stringify(parseCharset(charsetText)) !== JSON.stringify(builtRowsRef.current);
+  const isColor = kind !== 'mono';
+  const parsedCharset = parseCharset(charsetText);
+  const detectedRowsForMapping = sheet ? sheetRowCount(sheet.geom.rows.map(r => [r.y0, r.y1]), parsedCharset) : undefined;
+  const mappingErrors = mappingProblems(parsedCharset, detectedRowsForMapping);
+  const hasVariation = !isColor && naturalVariation && variationNames.some(Boolean);
+  const hasSupplement = !isColor && !!supplementName;
+  const currentBlankPlan = !isColor && !hasVariation && !hasSupplement
+    ? blankBuildPlan(parsedCharset, detectedRowsForMapping)
+    : { allowed: false, named: 0, blank: 0 };
+  const mappingChanged = kind !== builtKindRef.current || JSON.stringify(parsedCharset) !== JSON.stringify(builtRowsRef.current);
   const publishBlocked = phase !== 'done' || editBusy || rowBusy !== null || !mappingConfirmed || mappingChanged ||
     mappingErrors.length > 0 || !fontChecks || fontChecks.missing.length > 0 || fontChecks.spacing.length > 0;
 
-  const isColor = kind !== 'mono';
   const stages = isColor ? COLOR_STAGES : MONO_STAGES;
   // Row-shape charset match (ADR 0083): when the sheet's rows and shapes per
   // row do not fit the charset in the box but do fit a layout fonthead knows,
@@ -419,7 +427,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   async function run(
     getImage: () => Promise<HTMLImageElement | ImageBitmap>,
     charLinesOverride?: string[],
-    override?: { safeSpacing?: boolean; source?: 'sample' },
+    override?: { safeSpacing?: boolean; source?: 'sample'; detectedRows?: number },
   ) {
     buildBusyRef.current = true;
     const buildSource = override?.source ?? buildSourceRef.current;
@@ -432,6 +440,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     setResult(null);
     setMappingConfirmed(false);
     setFontChecks(null);
+    setBuiltBlankInfo(null);
     setKnownSample(false);
     setStageIdx(-1);
     setError('');
@@ -453,9 +462,14 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     const buildSpacing = override?.safeSpacing ? 4 : spacing;
     const buildTrim = override?.safeSpacing ? false : trimFlourishes;
     let useSupplement = !isColor && !!supplementImgRef.current;
+    const useVariationAtStart = !isColor && naturalVariationRef.current && variationImgsRef.current.some(Boolean);
+    const detectedForRun = override?.detectedRows ?? (sheet ? sheetRowCount(sheet.geom.rows.map(r => [r.y0, r.y1]), rows) : undefined);
+    const runBlankPlan = !isColor && !useSupplement && !useVariationAtStart
+      ? blankBuildPlan(rows, detectedForRun)
+      : { allowed: false, named: 0, blank: 0 };
     try {
       const errors = mappingProblems(rows);
-      if (errors.length) throw new Error(errors.join(' '));
+      if (errors.length && !runBlankPlan.allowed) throw new Error(errors.join(' '));
       if (useSupplement && connect) throw new Error('Turn off connected cursive to use an accents sheet.');
       let res: FontResult;
       let count = 0;
@@ -602,6 +616,9 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           buildSupplement = sourceFilesRef.current.get(supplementImgRef.current!);
           const supplementRows = parseCharset(supplementCharsetRef.current);
           if (!supplementRows.length) throw new Error('Add at least one row to the accents charset.');
+          if (supplementRows.some((l) => l.includes(UNASSIGNED_CHAR))) {
+            throw new Error('Replace each □ with the character shown in that cell.');
+          }
           const extra = await traceSheet(supplementImgRef.current!, supplementRows, effTraceOpts, (_step, message) =>
             setStage(2, `sheet ${sheetCount}/${sheetCount} · accents · ${message}`), 'supplement');
           if (!extra.glyphs.length) throw new Error('No glyphs traced on the accents sheet. Try dark letters on white.');
@@ -634,11 +651,16 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         );
       }
       if (warn) setWarning(warn);
-      const checks = inspectBuiltFont(res.otf!, rows, !isColor && (connect || italic), rep.filter(g => g.status === 'excluded').map(g => g.char));
+      const excludedForCheck = [
+        ...rep.filter(g => g.status === 'excluded').map(g => g.char),
+        ...(runBlankPlan.allowed ? [UNASSIGNED_CHAR] : []),
+      ];
+      const checks = inspectBuiltFont(res.otf!, rows, !isColor && (connect || italic), excludedForCheck);
       const trustedSample = sample && JSON.stringify(rows) === JSON.stringify(SAMPLE_CHAR_LINES);
       builtRowsRef.current = rows.slice();
       builtKindRef.current = kind;
       setFontChecks(checks);
+      setBuiltBlankInfo(runBlankPlan.allowed ? { named: runBlankPlan.named, blank: runBlankPlan.blank } : null);
       setKnownSample(trustedSample);
       setMappingConfirmed(trustedSample);
       setReport(rep);
@@ -849,7 +871,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     setRowErr('');
     try {
       const r = await editMonoRow(rowIndex, slicer, family, traceOpts, spacing, connect ? false : trimFlourishes, connect, undefined, undefined, connect && smoothJoins, italic && !connect ? 'Italic' : 'Regular', sheetIndex);
-      setFontChecks(inspectBuiltFont(r.result.otf!, builtRowsRef.current, connect || italic));
+      setFontChecks(inspectBuiltFont(r.result.otf!, builtRowsRef.current, connect || italic, builtBlankInfo ? [UNASSIGNED_CHAR] : []));
       setMappingConfirmed(false);
       setKnownSample(false);
       setPublishedId(null);
@@ -1199,15 +1221,24 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       // Hold the build when the charset is unusable, or when an armed charset
       // does not fit the sheet's row shape and a known layout does: the maker
       // picks in the prompt above the charset box instead of getting a
-      // misaligned font. A position guess still builds as before; the prompt
-      // shows beside its result (ADR 0083).
-      if (mappingProblems(charLines).length || (!isColor && charLines === armed && suggestCharsetLayout(activeCellsPerRow, charLines))) {
-        setDetectedRows(sheetRowCount(activeGeom.rows.map(r => [r.y0, r.y1]), charLines));
+      // misaligned font. A single-sheet mono build may proceed with □ cells
+      // left out when blankBuildPlan allows it.
+      const detectedForUpload = sheetRowCount(activeGeom.rows.map(r => [r.y0, r.y1]), charLines);
+      const useVariationUpload = !isColor && naturalVariationRef.current && variationImgsRef.current.some(Boolean);
+      const useSupplementUpload = !isColor && !!supplementImgRef.current;
+      const uploadBlankPlan = !isColor && !useVariationUpload && !useSupplementUpload
+        ? blankBuildPlan(charLines, detectedForUpload)
+        : { allowed: false, named: 0, blank: 0 };
+      const shouldHold =
+        (mappingProblems(charLines).length > 0 && !uploadBlankPlan.allowed) ||
+        (!isColor && charLines === armed && !!suggestCharsetLayout(activeCellsPerRow, charLines));
+      if (shouldHold) {
+        setDetectedRows(detectedForUpload);
         setPhase('idle');
         if (shadowOn) void finishReaderShadow();
         return;
       }
-      await run(() => Promise.resolve(activeImg), charLines);
+      await run(() => Promise.resolve(activeImg), charLines, { detectedRows: detectedForUpload });
       if (isColor) setDetectedRows(activeGeom.rows.length);
       if (shadowOn) void finishReaderShadow();
     } catch (e) {
@@ -1638,7 +1669,16 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             </details>
           )}
           {sheet && mappingErrors.length > 0 && <p role="alert" className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--signal)' }}>{mappingErrors.join(' ')}</p>}
-          {sheet && <button className="fh-btn fh-btn--ghost" style={{ marginTop: 12 }} disabled={phase === 'working' || mappingErrors.length > 0} onClick={rebuild}>build with this mapping</button>}
+          {sheet && (
+            <button
+              className="fh-btn fh-btn--ghost"
+              style={{ marginTop: 12 }}
+              disabled={phase === 'working' || (mappingErrors.length > 0 && !currentBlankPlan.allowed)}
+              onClick={rebuild}
+            >
+              {currentBlankPlan.allowed ? 'build without the blank characters' : 'build with this mapping'}
+            </button>
+          )}
         </div>
 
         <div style={{ marginTop: 22 }}>
@@ -1911,6 +1951,11 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                 {glyphCount} glyphs · {isColor ? `color ${colrStatus === 'ok' ? 'COLR/CPAL ✓' : colrStatus || 'mono fallback'}` : 'traced'} · built in your browser
                 {builtVariantCount > 0 && ` · natural variation: ${builtVariantCount + 1} sheets`}
               </div>
+              {builtBlankInfo && (
+                <p className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--warn-ink)', margin: '0 0 14px' }}>
+                  Built with {builtBlankInfo.named} characters. {builtBlankInfo.blank} character{builtBlankInfo.blank === 1 ? ' is' : 's are'} not named yet and {builtBlankInfo.blank === 1 ? 'was' : 'were'} left out. Replace each □ in the list and build again to add them.
+                </p>
+              )}
 
               {/* glyph inspection grid: every glyph rendered in the built font + health badge */}
               {report.length > 0 && (
