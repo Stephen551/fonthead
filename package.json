@@ -18,6 +18,8 @@
     "test:cov": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:corpus": "playwright test -c playwright.corpus.config.ts",
+    "score:charset": "node scripts/score-charset.mjs",
+    "score:charset:check": "node scripts/score-charset.mjs --check",
     "gen:corpus": "node scripts/gen-corpus.mjs",
     "gen:color-corpus": "node scripts/gen-color-corpus.mjs"
   },
