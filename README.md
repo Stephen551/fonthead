@@ -33,6 +33,7 @@ npm run test:e2e         # browser flows and real font exports
 npm run test:corpus      # monochrome + color typographic corpus
 npm run score:charset    # measure maker character naming against truth files and update baseline
 npm run score:charset -- --check  # fail if any known sheet regresses against the saved baseline
+npm run score:charset:reader      # compare TODAY vs READER vs COMBINED in shadow mode (read-only)
 npm run preview          # wrangler dev on the built Worker (prod-like, local bindings)
 npm run deploy           # astro build && wrangler deploy
 npm run cf-typegen       # regenerate worker-configuration.d.ts after wrangler.jsonc edits

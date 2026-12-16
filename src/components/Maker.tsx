@@ -51,6 +51,7 @@ import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
+import { classifyRows, evaluateGuessTrust, groupMarkBands, mergePlanWithGuess } from '../lib/sheet-reader-plan';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
 
 type Phase = 'idle' | 'working' | 'done' | 'error';
@@ -131,6 +132,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const [publishedId, setPublishedId] = useState<string | null>(null);
   const [publishErr, setPublishErr] = useState('');
   const [stageIdx, setStageIdx] = useState(-1);
+  const [statusNote, setStatusNote] = useState('');
   const [log, setLog] = useState<string>('');
   const [traceSummary, setTraceSummary] = useState('');
   const [result, setResult] = useState<FontResult | null>(null);
@@ -966,27 +968,166 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       if (!fineTouched && fineAutoRef.current !== fineDetail) setFineDetail(fineAutoRef.current);
       const guessDetail = guessCharsetDetail(cellsPerRow);
       const useArmed = !!(armed && (isColor || armed.length === cellsPerRow.length || armed.some(l => /[^\x00-\x7f]/.test(l))));
-      const charLines = useArmed ? armed : guessDetail.lines;
+      const trust = evaluateGuessTrust(guessDetail.lines, guessDetail.bankGuessed, cellsPerRow);
+      const shadowOn = typeof localStorage !== 'undefined' && localStorage.getItem('fh-test-reader-shadow') === '1';
+      if (shadowOn) (window as unknown as { __readerShadow?: unknown }).__readerShadow = undefined;
+
+      let activeImg: HTMLImageElement | ImageBitmap = img;
+      let activeGeom = geom;
+      let activeCellsPerRow = cellsPerRow;
+      let charLines = useArmed ? armed! : guessDetail.lines;
+      let readerUsed = false;
+      let readerPaintedOutCount = 0;
+      let shadowPayload: Record<string, unknown> | null = null;
+
+      const withReaderTimeout = <T,>(promise: Promise<T>, ms = 45_000): Promise<T> =>
+        new Promise<T>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('sheet reader timed out')), ms);
+          promise.then(
+            (v) => { clearTimeout(timer); resolve(v); },
+            (e) => { clearTimeout(timer); reject(e); },
+          );
+        });
+
+      const cropBandsFor = (grouped: Array<{ y0: number; y1: number; cells: number }>) =>
+        grouped.map((gb) => {
+          let x0 = Infinity;
+          let x1 = -Infinity;
+          for (const r of geom.rows) {
+            if (r.y0 < gb.y0 || r.y1 > gb.y1) continue;
+            for (const [cx0, cx1] of r.cells) {
+              if (cx0 < x0) x0 = cx0;
+              if (cx1 > x1) x1 = cx1;
+            }
+          }
+          return Number.isFinite(x0) && x1 > x0 ? { y0: gb.y0, y1: gb.y1, x0, x1 } : { y0: gb.y0, y1: gb.y1 };
+        });
+
+      // Live reader: only for mono uploads with no saved preset where today's
+      // shape-based guess is not trusted. Any failure or safety-check mismatch
+      // falls back silently to today's guess.
+      if (!isColor && !useArmed && !trust.trusted) {
+        setStatusNote('Reading your sheet…');
+        try {
+          const outcome = await withReaderTimeout((async () => {
+            const grouped = groupMarkBands(geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length })));
+            const { readSheetRows, paintOutWordsRows } = await import('../lib/sheet-reader');
+            const { readings, loadMs, readMs } = await readSheetRows(img, cropBandsFor(grouped), geom.h, geom.w);
+            const classified = classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells })));
+            const readerCharset = classified
+              .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
+              .map((r) => r.line);
+            const merged = mergePlanWithGuess(classified, grouped.length, geom.rows.length, guessDetail.lines);
+            const combinedCharset = merged.use === 'reader' ? merged.lines : guessDetail.lines;
+
+            const payload = shadowOn
+              ? {
+                  trusted: trust.trusted,
+                  hasBlank: trust.hasBlank,
+                  bankGuessed: trust.bankGuessed,
+                  fitsRows: trust.fitsRows,
+                  charset: readerCharset,
+                  mergedUse: merged.use,
+                  mergedCharset: combinedCharset,
+                  wordsRows: merged.use === 'reader' ? merged.wordsRows : [],
+                  combinedCharset,
+                  combinedMappingProblems: mappingProblems(combinedCharset),
+                  kinds: classified.map((r) => r.kind),
+                  mappingProblems: mappingProblems(readerCharset),
+                  texts: readings.map((r) => r.text),
+                  scores: readings.map((r) => r.score),
+                  detectedRowCount: geom.rows.length,
+                  groupedRowCount: grouped.length,
+                  loadMs,
+                  readMs,
+                }
+              : null;
+
+            if (merged.use !== 'reader') return { payload, applied: null };
+
+            if (merged.wordsRows.length > 0) {
+              const wordsBandCount = merged.wordsRows.reduce((sum, wi) => {
+                const gb = grouped[wi];
+                if (!gb) return sum;
+                return sum + geom.rows.filter((r) => r.y0 >= gb.y0 && r.y1 <= gb.y1).length;
+              }, 0);
+              const painted = await paintOutWordsRows(img, grouped, merged.wordsRows, geom.h, file.name);
+              const newGeom = detectGeometry(painted.image, false);
+              if (newGeom.rows.length !== geom.rows.length - wordsBandCount) {
+                return { payload, applied: null };
+              }
+              return {
+                payload,
+                applied: {
+                  img: painted.image,
+                  file: painted.file,
+                  geom: newGeom,
+                  cellsPerRow: newGeom.rows.map((r) => r.cells.length),
+                  lines: merged.lines,
+                  paintedOutCount: merged.wordsRows.length,
+                },
+              };
+            }
+
+            return {
+              payload,
+              applied: {
+                img,
+                file: null as File | null,
+                geom,
+                cellsPerRow,
+                lines: merged.lines,
+                paintedOutCount: 0,
+              },
+            };
+          })(), 45_000);
+
+          shadowPayload = outcome.payload;
+          if (outcome.applied) {
+            activeImg = outcome.applied.img;
+            activeGeom = outcome.applied.geom;
+            activeCellsPerRow = outcome.applied.cellsPerRow;
+            if (outcome.applied.file) sourceFilesRef.current.set(outcome.applied.img, outcome.applied.file);
+            charLines = outcome.applied.lines;
+            readerUsed = true;
+            readerPaintedOutCount = outcome.applied.paintedOutCount;
+          }
+        } catch (err) {
+          if (shadowOn) {
+            shadowPayload = { error: err instanceof Error ? err.message : String(err) };
+          }
+        } finally {
+          setStatusNote('');
+        }
+      }
+
       setCharsetText(charLines.join('\n'));
       buildSourceRef.current = 'upload';
-      const shortRows = shortRowCharset(cellsPerRow);
-      setMappingNotice(charLines.some((l) => l.includes(UNASSIGNED_CHAR)) && !shortRows
-        ? 'Some characters on this sheet could not be named. Replace each □ in the list with the character drawn in that spot, then build.'
-        : shortRows
-          ? 'Short rows detected. Consecutive capitals are suggested. Check every row and replace each □ before building.'
-          : 'The maker assigns keys by position. Check the original shapes against the suggested keys before publishing.');
-      lastImgRef.current = img;
-      captureSheet(img);
-      const shadowOn = typeof localStorage !== 'undefined' && localStorage.getItem('fh-test-reader-shadow') === '1';
-      const runReaderShadow = async () => {
+      const shortRows = shortRowCharset(activeCellsPerRow);
+      if (readerUsed) {
+        const leftOut = readerPaintedOutCount > 0
+          ? ` It left out ${readerPaintedOutCount} row${readerPaintedOutCount === 1 ? '' : 's'} of text that ${readerPaintedOutCount === 1 ? 'is' : 'are'} not characters.`
+          : '';
+        setMappingNotice(`Fonthead read your sheet and named the rows it recognised. Check the list against your sheet.${leftOut}`);
+      } else {
+        setMappingNotice(charLines.some((l) => l.includes(UNASSIGNED_CHAR)) && !shortRows
+          ? 'Some characters on this sheet could not be named. Replace each □ in the list with the character drawn in that spot, then build.'
+          : shortRows
+            ? 'Short rows detected. Consecutive capitals are suggested. Check every row and replace each □ before building.'
+            : 'The maker assigns keys by position. Check the original shapes against the suggested keys before publishing.');
+      }
+      lastImgRef.current = activeImg;
+      captureSheet(activeImg);
+
+      const finishReaderShadow = async () => {
+        if (shadowPayload) {
+          (window as unknown as { __readerShadow?: unknown }).__readerShadow = shadowPayload;
+          return;
+        }
         try {
-          const [{ readSheetRows }, { classifyRows, evaluateGuessTrust, groupMarkBands, mergePlanWithGuess }] = await Promise.all([
-            import('../lib/sheet-reader'),
-            import('../lib/sheet-reader-plan'),
-          ]);
-          const trust = evaluateGuessTrust(guessDetail.lines, guessDetail.bankGuessed, cellsPerRow);
+          const { readSheetRows } = await import('../lib/sheet-reader');
           const grouped = groupMarkBands(geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length })));
-          const { readings, loadMs, readMs } = await readSheetRows(img, grouped, geom.h);
+          const { readings, loadMs, readMs } = await readSheetRows(img, cropBandsFor(grouped), geom.h, geom.w);
           const classified = classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells })));
           const readerCharset = classified
             .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
@@ -1023,21 +1164,21 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           };
         }
       };
-      if (shadowOn) (window as unknown as { __readerShadow?: unknown }).__readerShadow = undefined;
+
       // Hold the build when the charset is unusable, or when an armed charset
       // does not fit the sheet's row shape and a known layout does: the maker
       // picks in the prompt above the charset box instead of getting a
       // misaligned font. A position guess still builds as before; the prompt
       // shows beside its result (ADR 0083).
-      if (mappingProblems(charLines).length || (!isColor && charLines === armed && suggestCharsetLayout(cellsPerRow, charLines))) {
-        setDetectedRows(sheetRowCount(geom.rows.map(r => [r.y0, r.y1]), charLines));
+      if (mappingProblems(charLines).length || (!isColor && charLines === armed && suggestCharsetLayout(activeCellsPerRow, charLines))) {
+        setDetectedRows(sheetRowCount(activeGeom.rows.map(r => [r.y0, r.y1]), charLines));
         setPhase('idle');
-        if (shadowOn) void runReaderShadow();
+        if (shadowOn) void finishReaderShadow();
         return;
       }
-      await run(() => Promise.resolve(img), charLines);
-      if (isColor) setDetectedRows(geom.rows.length);
-      if (shadowOn) void runReaderShadow();
+      await run(() => Promise.resolve(activeImg), charLines);
+      if (isColor) setDetectedRows(activeGeom.rows.length);
+      if (shadowOn) void finishReaderShadow();
     } catch (e) {
       recordFailure(e instanceof Error ? e.message : 'could not read that image', 'upload');
     }
@@ -1642,7 +1783,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
               build · fonthead maker
             </span>
             <span style={{ fontSize: 11, color: phase === 'done' ? '#6fcf97' : phase === 'error' ? 'var(--signal-on-dark)' : 'rgba(255,255,255,.55)' }}>
-              {phase === 'done' ? `done · ${elapsed.toFixed(1)}s` : phase === 'working' ? 'running' : phase === 'error' ? 'failed' : 'idle'}
+              {phase === 'done' ? `done · ${elapsed.toFixed(1)}s` : phase === 'working' ? (statusNote || 'running') : phase === 'error' ? 'failed' : 'idle'}
             </span>
           </div>
           {stages.map((s, i) => {
