@@ -979,6 +979,10 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       let readerUsed = false;
       let readerPaintedOutCount = 0;
       let shadowPayload: Record<string, unknown> | null = null;
+      let shadowAccentInput: {
+        grouped: ReturnType<typeof groupMarkBands>;
+        classified: ReturnType<typeof classifyRows>;
+      } | null = null;
 
       const withReaderTimeout = <T,>(promise: Promise<T>, ms = 45_000): Promise<T> =>
         new Promise<T>((resolve, reject) => {
@@ -1042,6 +1046,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                   readMs,
                 }
               : null;
+            if (shadowOn) shadowAccentInput = { grouped, classified };
 
             if (merged.use !== 'reader') return { payload, applied: null };
 
@@ -1120,43 +1125,69 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       captureSheet(activeImg);
 
       const finishReaderShadow = async () => {
-        if (shadowPayload) {
-          (window as unknown as { __readerShadow?: unknown }).__readerShadow = shadowPayload;
-          return;
-        }
         try {
-          const { readSheetRows } = await import('../lib/sheet-reader');
-          const grouped = groupMarkBands(geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length })));
-          const { readings, loadMs, readMs } = await readSheetRows(img, cropBandsFor(grouped), geom.h, geom.w);
-          const classified = classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells })));
-          const readerCharset = classified
-            .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
-            .map((r) => r.line);
-          const merged = mergePlanWithGuess(classified, grouped.length, geom.rows.length, guessDetail.lines);
-          const combinedCharset = trust.trusted
+          let basePayload = shadowPayload;
+          let accentInput = shadowAccentInput;
+          if (basePayload && 'error' in basePayload) {
+            (window as unknown as { __readerShadow?: unknown }).__readerShadow = basePayload;
+            return;
+          }
+          if (!basePayload || !accentInput) {
+            const { readSheetRows } = await import('../lib/sheet-reader');
+            const grouped = groupMarkBands(geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length })));
+            const { readings, loadMs, readMs } = await readSheetRows(img, cropBandsFor(grouped), geom.h, geom.w);
+            const classified = classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells })));
+            const readerCharset = classified
+              .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
+              .map((r) => r.line);
+            const merged = mergePlanWithGuess(classified, grouped.length, geom.rows.length, guessDetail.lines);
+            const combinedCharset = trust.trusted
+              ? guessDetail.lines
+              : merged.use === 'reader'
+                ? merged.lines
+                : guessDetail.lines;
+            basePayload = {
+              trusted: trust.trusted,
+              hasBlank: trust.hasBlank,
+              bankGuessed: trust.bankGuessed,
+              fitsRows: trust.fitsRows,
+              charset: readerCharset,
+              mergedUse: merged.use,
+              mergedCharset: merged.use === 'reader' ? merged.lines : guessDetail.lines,
+              wordsRows: merged.use === 'reader' ? merged.wordsRows : [],
+              combinedCharset,
+              combinedMappingProblems: mappingProblems(combinedCharset),
+              kinds: classified.map((r) => r.kind),
+              mappingProblems: mappingProblems(readerCharset),
+              texts: readings.map((r) => r.text),
+              scores: readings.map((r) => r.score),
+              detectedRowCount: geom.rows.length,
+              groupedRowCount: grouped.length,
+              loadMs,
+              readMs,
+            };
+            accentInput = { grouped, classified };
+          }
+          const { readAccentRows } = await import('../lib/accent-reader');
+          const accent = await readAccentRows(img, geom, accentInput.grouped, accentInput.classified);
+          const mergedAccent = mergePlanWithGuess(
+            accent.classifiedWithAccents,
+            accentInput.grouped.length,
+            geom.rows.length,
+            guessDetail.lines,
+          );
+          const combinedAccentCharset = trust.trusted
             ? guessDetail.lines
-            : merged.use === 'reader'
-              ? merged.lines
+            : mergedAccent.use === 'reader'
+              ? mergedAccent.lines
               : guessDetail.lines;
           (window as unknown as { __readerShadow?: unknown }).__readerShadow = {
-            trusted: trust.trusted,
-            hasBlank: trust.hasBlank,
-            bankGuessed: trust.bankGuessed,
-            fitsRows: trust.fitsRows,
-            charset: readerCharset,
-            mergedUse: merged.use,
-            mergedCharset: merged.use === 'reader' ? merged.lines : guessDetail.lines,
-            wordsRows: merged.use === 'reader' ? merged.wordsRows : [],
-            combinedCharset,
-            combinedMappingProblems: mappingProblems(combinedCharset),
-            kinds: classified.map((r) => r.kind),
-            mappingProblems: mappingProblems(readerCharset),
-            texts: readings.map((r) => r.text),
-            scores: readings.map((r) => r.score),
-            detectedRowCount: geom.rows.length,
-            groupedRowCount: grouped.length,
-            loadMs,
-            readMs,
+            ...basePayload,
+            accentCharset: accent.accentCharset,
+            combinedAccentCharset,
+            combinedAccentMappingProblems: mappingProblems(combinedAccentCharset),
+            accentRows: accent.accentRows,
+            accentMs: accent.accentMs,
           };
         } catch (err) {
           (window as unknown as { __readerShadow?: unknown }).__readerShadow = {

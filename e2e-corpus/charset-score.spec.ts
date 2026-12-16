@@ -15,9 +15,21 @@ const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 // Only `npm run score:charset` (without --check / --reader) sets CHARSET_SCORE_MODE=write.
 // Every other invocation runs read-only and never rewrites a baseline file.
 const SCORE_MODE = process.env.CHARSET_SCORE_MODE ?? 'check';
+const SCORE_FILTER = process.env.CHARSET_SCORE_FILTER ?? '';
 const WRITE_MODE = SCORE_MODE === 'write';
 const READER_MODE = SCORE_MODE === 'reader';
 const CHECK_MODE = SCORE_MODE === 'check' || (!WRITE_MODE && !READER_MODE);
+
+const ACCENT_RANGE_RE = /[\u00c0-\u024f]/;
+const TEST_SET_NAMES = new Set(['extended-latin-sheet', 'tight-extended-latin-sheet']);
+
+function isTuningSheet(name: string): boolean {
+  return name.startsWith('corpus/accents-');
+}
+
+function isTestSheet(name: string, isPrivate: boolean): boolean {
+  return TEST_SET_NAMES.has(name) || isPrivate;
+}
 
 type Outcome = 'EXACT' | 'BLANKS' | 'WRONG_FLAGGED' | 'WRONG_SILENT';
 
@@ -319,6 +331,43 @@ async function waitUntilSettled(page: Page): Promise<void> {
   );
 }
 
+interface AccentCellShadow {
+  bare: string;
+  rawBare: string;
+  bareScore: number;
+  mark: string;
+  char: string;
+  hasAboveMark: boolean;
+  usedWholeCell: boolean;
+}
+
+interface AccentRowShadow {
+  groupedIndex: number;
+  charsetIndex: number;
+  applied: boolean;
+  rowCase: 'upper' | 'lower' | null;
+  line: string;
+  cells: AccentCellShadow[];
+}
+
+interface AccentCellCounts {
+  rows: number;
+  correct: number;
+  blank: number;
+  wrong: number;
+}
+
+interface WrongAccentCell {
+  sheet: string;
+  set: 'tuning' | 'test';
+  row: number;
+  col: number;
+  expected: string;
+  given: string;
+  bare: string;
+  mark: string;
+}
+
 interface ReaderShadowPayload {
   error?: string;
   trusted?: boolean;
@@ -331,6 +380,11 @@ interface ReaderShadowPayload {
   wordsRows?: number[];
   combinedCharset?: string[];
   combinedMappingProblems?: string[];
+  accentCharset?: string[];
+  combinedAccentCharset?: string[];
+  combinedAccentMappingProblems?: string[];
+  accentRows?: AccentRowShadow[];
+  accentMs?: number;
   kinds?: Array<'known' | 'words' | 'unnamed'>;
   mappingProblems?: string[];
   texts?: string[];
@@ -351,12 +405,115 @@ interface ShadowSheetEntry {
   today: SheetScore;
   reader: SheetScore;
   combined: SheetScore;
+  combinedAccent: SheetScore;
+  accentsCombined: AccentCellCounts;
+  accentsWithPass: AccentCellCounts;
+  wrongAccentCells: WrongAccentCell[];
+  accentRows: AccentRowShadow[];
   kinds: Array<'known' | 'words' | 'unnamed'>;
   texts: string[];
   detectedRowCount: number;
   groupedRowCount: number;
   loadMs: number;
   readMs: number;
+  accentMs: number;
+}
+
+function scoreAccentRows(
+  name: string,
+  candidateRows: string[],
+  truthCharRows: string[],
+): AccentCellCounts {
+  const accentIndices: number[] = [];
+  for (let r = 0; r < truthCharRows.length; r++) {
+    if (ACCENT_RANGE_RE.test(truthCharRows[r])) accentIndices.push(r);
+  }
+  if (accentIndices.length === 0) {
+    return { rows: 0, correct: 0, blank: 0, wrong: 0 };
+  }
+  const truthSub = accentIndices.map((r) => truthCharRows[r]);
+  const candSub =
+    candidateRows.length === truthCharRows.length
+      ? accentIndices.map((r) => candidateRows[r])
+      : [];
+  const s = scoreSheet(name, candSub, truthSub, false, '');
+  return {
+    rows: accentIndices.length,
+    correct: s.correct,
+    blank: s.blank,
+    wrong: s.wrong,
+  };
+}
+
+function collectWrongAccentCells(
+  name: string,
+  set: 'tuning' | 'test',
+  candidateRows: string[],
+  truthCharRows: string[],
+  accentRows: AccentRowShadow[],
+): WrongAccentCell[] {
+  const out: WrongAccentCell[] = [];
+  const byCharsetIdx = new Map<number, AccentRowShadow>();
+  for (const ar of accentRows) byCharsetIdx.set(ar.charsetIndex, ar);
+
+  const sameRowCount = candidateRows.length === truthCharRows.length;
+  for (let r = 0; r < truthCharRows.length; r++) {
+    if (!ACCENT_RANGE_RE.test(truthCharRows[r])) continue;
+    const tChars = Array.from(truthCharRows[r]);
+    if (!sameRowCount) {
+      for (let i = 0; i < tChars.length; i++) {
+        out.push({
+          sheet: name,
+          set,
+          row: r + 1,
+          col: i + 1,
+          expected: tChars[i],
+          given: `<row-mismatch:${candidateRows.length}vs${truthCharRows.length}>`,
+          bare: '-',
+          mark: '-',
+        });
+      }
+      continue;
+    }
+    const mChars = Array.from(candidateRows[r]);
+    const ar = byCharsetIdx.get(r);
+    const len = Math.max(tChars.length, mChars.length);
+    for (let i = 0; i < len; i++) {
+      const tc = tChars[i];
+      const mc = mChars[i];
+      if (mc === UNASSIGNED_CHAR || mc === tc) continue;
+      const cell = ar?.cells[i];
+      const bareDesc = cell ? `${cell.bare || cell.rawBare || '-'}${cell.usedWholeCell ? '(whole)' : ''}` : '-';
+      const markDesc = cell ? cell.mark : '-';
+      out.push({
+        sheet: name,
+        set,
+        row: r + 1,
+        col: i + 1,
+        expected: tc ?? '<none>',
+        given: mc ?? '<missing>',
+        bare: bareDesc,
+        mark: markDesc,
+      });
+    }
+  }
+  return out;
+}
+
+function sumAccentCounts(counts: AccentCellCounts[]): AccentCellCounts {
+  return counts.reduce(
+    (acc, c) => ({
+      rows: acc.rows + c.rows,
+      correct: acc.correct + c.correct,
+      blank: acc.blank + c.blank,
+      wrong: acc.wrong + c.wrong,
+    }),
+    { rows: 0, correct: 0, blank: 0, wrong: 0 },
+  );
+}
+
+function formatAccentBrief(c: AccentCellCounts): string {
+  return c.rows === 0 ? '-' : `${c.correct}/${c.blank}/${c.wrong}`;
 }
 
 function median(values: number[]): number {
@@ -373,14 +530,16 @@ function formatOutcomeBrief(s: SheetScore): string {
 function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): string {
   const nameW = Math.max(12, ...entries.map((e) => e.name.length));
   const colW = 24;
+  const accW = 13;
   const header = [
     'SHEET'.padEnd(nameW),
     'TRUST'.padEnd(5),
     'TODAY (c/b/w)'.padEnd(colW),
-    'READER (c/b/w)'.padEnd(colW),
     'COMBINED (c/b/w)'.padEnd(colW),
-    'LOAD'.padStart(6),
-    'READ'.padStart(6),
+    'COMB+ACC (c/b/w)'.padEnd(colW),
+    'ACC(COMB)'.padEnd(accW),
+    'ACC(+PASS)'.padEnd(accW),
+    'ACCMS'.padStart(6),
   ].join('  ');
   const rule = '-'.repeat(header.length);
   const lines = [header, rule];
@@ -390,10 +549,11 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
         e.name.padEnd(nameW),
         (e.trusted ? 'yes' : 'no').padEnd(5),
         formatOutcomeBrief(e.today).padEnd(colW),
-        formatOutcomeBrief(e.reader).padEnd(colW),
         formatOutcomeBrief(e.combined).padEnd(colW),
-        `${e.loadMs}ms`.padStart(6),
-        `${e.readMs}ms`.padStart(6),
+        formatOutcomeBrief(e.combinedAccent).padEnd(colW),
+        formatAccentBrief(e.accentsCombined).padEnd(accW),
+        formatAccentBrief(e.accentsWithPass).padEnd(accW),
+        `${e.accentMs}ms`.padStart(6),
       ].join('  '),
     );
   }
@@ -401,7 +561,7 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
   const summarize = (label: string, scores: SheetScore[]) => {
     const t = computeTotals(scores);
     return (
-      `${label.padEnd(8)} (${t.sheets} sheets): ` +
+      `${label.padEnd(10)} (${t.sheets} sheets): ` +
       `EXACT=${t.outcomes.EXACT} BLANKS=${t.outcomes.BLANKS} WRONG_FLAGGED=${t.outcomes.WRONG_FLAGGED} WRONG_SILENT=${t.outcomes.WRONG_SILENT} | ` +
       `cells: correct=${t.correct} blank=${t.blank} wrong=${t.wrong}`
     );
@@ -409,36 +569,67 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
   lines.push(summarize('TODAY', entries.map((e) => e.today)));
   lines.push(summarize('READER', entries.map((e) => e.reader)));
   lines.push(summarize('COMBINED', entries.map((e) => e.combined)));
+  lines.push(summarize('COMB+ACC', entries.map((e) => e.combinedAccent)));
+
+  const tuningEntries = entries.filter((e) => isTuningSheet(e.name));
+  const testEntries = entries.filter((e) => isTestSheet(e.name, e.isPrivate));
+  const formatSetSummary = (label: string, list: ShadowSheetEntry[]) => {
+    const before = sumAccentCounts(list.map((e) => e.accentsCombined));
+    const after = sumAccentCounts(list.map((e) => e.accentsWithPass));
+    return (
+      `${label} (${list.length} sheets, ${after.rows} accent rows): ` +
+      `COMBINED=${before.correct}/${before.blank}/${before.wrong} -> ` +
+      `WITH_PASS=${after.correct}/${after.blank}/${after.wrong} (right/blank/wrong)`
+    );
+  };
+  if (tuningEntries.length > 0) lines.push(formatSetSummary('TUNING SET ACCENTS', tuningEntries));
+  if (testEntries.length > 0) lines.push(formatSetSummary('TEST SET ACCENTS  ', testEntries));
 
   const loadTimes = entries.map((e) => e.loadMs);
   const readTimes = entries.map((e) => e.readMs);
+  const accentEntries = entries.filter((e) => e.accentRows.length > 0);
+  const accentTimes = (accentEntries.length > 0 ? accentEntries : entries).map((e) => e.accentMs);
   const slowestLoad = entries.reduce((a, b) => (b.loadMs > a.loadMs ? b : a), entries[0]);
   const slowestRead = entries.reduce((a, b) => (b.readMs > a.readMs ? b : a), entries[0]);
+  const slowestAccent = (accentEntries.length > 0 ? accentEntries : entries).reduce(
+    (a, b) => (b.accentMs > a.accentMs ? b : a),
+    (accentEntries.length > 0 ? accentEntries : entries)[0],
+  );
   if (entries.length > 0) {
     lines.push(
       `TIMING (${elapsedSec.toFixed(1)}s total): ` +
         `load median=${median(loadTimes)}ms slowest=${slowestLoad.loadMs}ms (${slowestLoad.name}) | ` +
-        `read median=${median(readTimes)}ms slowest=${slowestRead.readMs}ms (${slowestRead.name})`,
+        `read median=${median(readTimes)}ms slowest=${slowestRead.readMs}ms (${slowestRead.name}) | ` +
+        `accent median=${median(accentTimes)}ms slowest=${slowestAccent.accentMs}ms (${slowestAccent.name})`,
     );
   }
 
-  const better = entries.filter((e) => isImproved(e.combined, e.today));
-  const worse = entries.filter((e) => isWorse(e.combined, e.today));
-  lines.push('');
-  lines.push(`COMBINED better than TODAY (${better.length}):`);
-  if (better.length === 0) {
-    lines.push('  (none)');
-  } else {
-    for (const e of better) {
-      lines.push(`  ${e.name}: ${formatOutcomeBrief(e.today)} -> ${formatOutcomeBrief(e.combined)}`);
+  const wrongTuning = tuningEntries.flatMap((e) => e.wrongAccentCells);
+  const wrongTest = testEntries.flatMap((e) => e.wrongAccentCells);
+  const pushWrongList = (title: string, items: WrongAccentCell[]) => {
+    lines.push('');
+    lines.push(`${title} (${items.length}):`);
+    if (items.length === 0) {
+      lines.push('  (none)');
+    } else {
+      for (const w of items) {
+        lines.push(
+          `  ${w.sheet} row=${w.row} col=${w.col} expected=${w.expected} got=${w.given} bare=${w.bare} mark=${w.mark}`,
+        );
+      }
     }
-  }
-  lines.push(`COMBINED worse than TODAY (${worse.length}):`);
-  if (worse.length === 0) {
+  };
+  if (tuningEntries.length > 0) pushWrongList('WRONG CELLS — TUNING SET', wrongTuning);
+  if (testEntries.length > 0) pushWrongList('WRONG CELLS — TEST SET', wrongTest);
+
+  const worseAccent = entries.filter((e) => isWorse(e.combinedAccent, e.combined));
+  lines.push('');
+  lines.push(`COMBINED+ACCENTS worse than COMBINED (${worseAccent.length}):`);
+  if (worseAccent.length === 0) {
     lines.push('  (none)');
   } else {
-    for (const e of worse) {
-      lines.push(`  ${e.name}: ${formatOutcomeBrief(e.today)} -> ${formatOutcomeBrief(e.combined)}`);
+    for (const e of worseAccent) {
+      lines.push(`  ${e.name}: ${formatOutcomeBrief(e.combined)} -> ${formatOutcomeBrief(e.combinedAccent)}`);
     }
   }
 
@@ -447,7 +638,9 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
 
 const committedEntries = collectSheets(FIXTURES_DIR, FIXTURES_DIR, false, PRIVATE_DIR);
 const privateEntries = collectSheets(PRIVATE_DIR, PRIVATE_DIR, true);
-const allEntries = [...committedEntries, ...privateEntries];
+const allEntries = [...committedEntries, ...privateEntries].filter((e) =>
+  READER_MODE && SCORE_FILTER === 'tuning' ? isTuningSheet(e.name) : true,
+);
 
 const committedScores: SheetScore[] = [];
 const privateScores: SheetScore[] = [];
@@ -525,6 +718,25 @@ test.describe.serial('charset naming scoreboard', () => {
           combinedProblems.join(' '),
         );
 
+        const combinedAccentRows = shadow?.combinedAccentCharset ?? combinedRows;
+        const combinedAccentProblems = shadow?.combinedAccentMappingProblems ?? mappingProblems(combinedAccentRows);
+        const combinedAccentScore = scoreSheet(
+          entry.name,
+          combinedAccentRows,
+          truthCharRows,
+          combinedAccentProblems.length > 0,
+          combinedAccentProblems.join(' '),
+        );
+
+        const accentsCombined = scoreAccentRows(entry.name, combinedRows, truthCharRows);
+        const accentsWithPass = scoreAccentRows(entry.name, combinedAccentRows, truthCharRows);
+        const accentRows = shadow?.accentRows ?? [];
+        const wrongAccentCells = isTuningSheet(entry.name)
+          ? collectWrongAccentCells(entry.name, 'tuning', combinedAccentRows, truthCharRows, accentRows)
+          : isTestSheet(entry.name, entry.isPrivate)
+            ? collectWrongAccentCells(entry.name, 'test', combinedAccentRows, truthCharRows, accentRows)
+            : [];
+
         shadowEntries.push({
           name: entry.name,
           isPrivate: entry.isPrivate,
@@ -535,12 +747,18 @@ test.describe.serial('charset naming scoreboard', () => {
           today: score,
           reader: readerScore,
           combined: combinedScore,
+          combinedAccent: combinedAccentScore,
+          accentsCombined,
+          accentsWithPass,
+          wrongAccentCells,
+          accentRows,
           kinds: shadow?.kinds ?? [],
           texts: shadow?.texts ?? [],
           detectedRowCount: shadow?.detectedRowCount ?? 0,
           groupedRowCount: shadow?.groupedRowCount ?? 0,
           loadMs: shadow?.loadMs ?? 0,
           readMs: shadow?.readMs ?? 0,
+          accentMs: shadow?.accentMs ?? 0,
         });
       }
     });
@@ -552,15 +770,23 @@ test.describe.serial('charset naming scoreboard', () => {
     if (READER_MODE) {
       console.log('\n' + formatShadowReport(shadowEntries, elapsedSec));
       mkdirSync(dirname(READER_SHADOW_OUT_PATH), { recursive: true });
+      const tuningEntries = shadowEntries.filter((e) => isTuningSheet(e.name));
+      const testEntries = shadowEntries.filter((e) => isTestSheet(e.name, e.isPrivate));
       const payload = {
         elapsedSec: Number(elapsedSec.toFixed(1)),
         totals: {
           today: computeTotals(shadowEntries.map((e) => e.today)),
           reader: computeTotals(shadowEntries.map((e) => e.reader)),
           combined: computeTotals(shadowEntries.map((e) => e.combined)),
+          combinedAccent: computeTotals(shadowEntries.map((e) => e.combinedAccent)),
+          tuningAccentsBefore: sumAccentCounts(tuningEntries.map((e) => e.accentsCombined)),
+          tuningAccentsAfter: sumAccentCounts(tuningEntries.map((e) => e.accentsWithPass)),
+          testAccentsBefore: sumAccentCounts(testEntries.map((e) => e.accentsCombined)),
+          testAccentsAfter: sumAccentCounts(testEntries.map((e) => e.accentsWithPass)),
         },
-        better: shadowEntries.filter((e) => isImproved(e.combined, e.today)).map((e) => e.name),
-        worse: shadowEntries.filter((e) => isWorse(e.combined, e.today)).map((e) => e.name),
+        worseAccent: shadowEntries.filter((e) => isWorse(e.combinedAccent, e.combined)).map((e) => e.name),
+        wrongTuning: tuningEntries.flatMap((e) => e.wrongAccentCells),
+        wrongTest: testEntries.flatMap((e) => e.wrongAccentCells),
         sheets: shadowEntries,
       };
       writeFileSync(READER_SHADOW_OUT_PATH, JSON.stringify(payload, null, 2) + '\n', 'utf8');
