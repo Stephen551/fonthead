@@ -35,7 +35,7 @@ export function mappingProblems(lines: string[], detectedRows?: number): string[
   if ([...seen].some(c => /\s/.test(c))) problems.push('Remove spaces between characters in the mapping.');
   if ([...seen].some(c => c.codePointAt(0)! > 0xffff)) problems.push('Use letters and symbols such as A, é, or !. Emoji are not supported.');
   repeated.delete(UNASSIGNED_CHAR);
-  if (repeated.size) problems.push(`Each character needs its own key. Repeated: ${[...repeated].join(' ')}`);
+  if (repeated.size) problems.push(`These characters are in your list more than once: ${[...repeated].join(' ')}. Each character can be used once, so remove the extras.`);
   return problems;
 }
 

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { parseCharset, guessCharset, guessCharsetFromRows, mergeNarrowRuns, DEFAULT_CHAR_LINES } from '../src/lib/maker';
+import { mappingProblems, UNASSIGNED_CHAR } from '../src/lib/maker-checks';
 
 describe('parseCharset', () => {
   it('splits lines, trims trailing space, drops blanks', () => {
@@ -129,6 +130,56 @@ describe('guessCharsetFromRows (per-row cell counts)', () => {
       const r = guessCharsetFromRows(cells);
       expect(r.slice(0, 5)).toEqual(['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789']);
       expect(r).toHaveLength(6);
+    }
+  });
+
+  it('marks overflow symbol cells unassigned on the reported 12-row sheet shape (Test A)', () => {
+    const cells = [8, 60, 13, 13, 13, 13, 10, 15, 17, 16, 18, 13];
+    expect(mappingProblems(guessCharsetFromRows(cells))).toEqual([
+      'Replace each □ with the character shown in that cell.',
+    ]);
+  });
+
+  it('uses each bank symbol once and pads overflow rows with □ (Test B)', () => {
+    const bank = "!?@#$%^&*()-_+=[]{};:'\",.<>/\\|~`";
+    const cells = [13, 13, 13, 13, 10, 17, 18, 13];
+    expect(guessCharsetFromRows(cells)).toEqual([
+      'ABCDEFGHIJKLM',
+      'NOPQRSTUVWXYZ',
+      'abcdefghijklm',
+      'nopqrstuvwxyz',
+      '0123456789',
+      bank.slice(0, 17),
+      bank.slice(17) + UNASSIGNED_CHAR.repeat(3),
+      UNASSIGNED_CHAR.repeat(13),
+    ]);
+  });
+
+  it('never repeats a non-blank character across 2,000 seeded row shapes (Test C)', () => {
+    // Mulberry32 PRNG with fixed seed for repeatability.
+    let state = 0x5eed1234;
+    const rand = () => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    for (let trial = 0; trial < 2000; trial++) {
+      const rows = 1 + Math.floor(rand() * 14);
+      const cells = Array.from({ length: rows }, () => 1 + Math.floor(rand() * 40));
+      const result = guessCharsetFromRows(cells);
+      expect(result, `trial ${trial} cells=${JSON.stringify(cells)}`).toHaveLength(rows);
+      const seen = new Set<string>();
+      for (const ch of result.join('')) {
+        if (ch === UNASSIGNED_CHAR) continue;
+        expect(seen.has(ch), `duplicate "${ch}" on trial ${trial} cells=${JSON.stringify(cells)}`).toBe(false);
+        seen.add(ch);
+      }
+      const problems = mappingProblems(result);
+      expect(
+        problems.some((p) => /Repeated:|more than once/i.test(p)),
+        `repeat problem on trial ${trial} cells=${JSON.stringify(cells)}: ${problems.join('; ')}`,
+      ).toBe(false);
     }
   });
 });

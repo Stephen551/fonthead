@@ -14,7 +14,7 @@ import { chooseAutoSpacing, hasStraightUprightStems, type SpacingSample } from '
 import { latinAccent, charsetCharacters, validateCharset, mergeAccentBands, hasCombiningMark, isExpectedAccentMark } from './accents';
 import { assignAccentMarks, type AccentOwnership } from './accent-marks';
 import { repairSupplementDescenders } from './supplement-repair';
-import { shortRowCharset, spacingProblems } from './maker-checks';
+import { shortRowCharset, spacingProblems, UNASSIGNED_CHAR } from './maker-checks';
 import { EXTENDED_LATIN_ROWS } from './charsets';
 
 const w = () => window as any;
@@ -1063,14 +1063,17 @@ export function guessCharsetFromRows(cellsPerRow: number[]): string[] {
     return [...lines, PUNCT_BANK.slice(0, 17), PUNCT_BANK.slice(17, 30)];
   }
   // the remaining rows are punctuation, sized to each row's cell count and
-  // advancing through the bank so two punctuation rows do not collide
+  // advancing through the bank once; overflow cells stay unassigned (□) so
+  // the guess never repeats a symbol.
   let p = 0;
   for (; i < n; i++) {
-    const take = Math.min(Math.max(cellsPerRow[i], 1), PUNCT_BANK.length - p);
-    lines.push(take > 0 ? PUNCT_BANK.slice(p, p + take) : PUNCT_BANK.slice(0, Math.max(1, cellsPerRow[i])));
+    const need = Math.max(cellsPerRow[i], 1);
+    const take = Math.min(need, PUNCT_BANK.length - p);
+    const symbols = take > 0 ? PUNCT_BANK.slice(p, p + take) : '';
+    lines.push(symbols + UNASSIGNED_CHAR.repeat(need - symbols.length));
     p += Math.max(take, 0);
   }
-  while (lines.length < n) lines.push(PUNCT_BANK.slice(0, 8));
+  while (lines.length < n) lines.push(UNASSIGNED_CHAR.repeat(Math.max(cellsPerRow[lines.length], 1)));
   return lines.slice(0, n);
 }
 

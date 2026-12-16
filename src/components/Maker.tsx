@@ -43,7 +43,7 @@ import {
   type SlicerKind,
   type Glyph,
 } from '../lib/maker';
-import { dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, variationRowPlan } from '../lib/maker-checks';
+import { dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, UNASSIGNED_CHAR, variationRowPlan } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
 import { analyticsEventFields, syncAnalyticsExclusion } from '../lib/analytics-session';
 import BugReport from './BugReport';
@@ -967,9 +967,12 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         armed && (isColor || armed.length === cellsPerRow.length || armed.some(l => /[^\x00-\x7f]/.test(l))) ? armed : guessCharsetFromRows(cellsPerRow);
       setCharsetText(charLines.join('\n'));
       buildSourceRef.current = 'upload';
-      setMappingNotice(shortRowCharset(cellsPerRow)
-        ? 'Short rows detected. Consecutive capitals are suggested. Check every row and replace each □ before building.'
-        : 'The maker assigns keys by position. Check the original shapes against the suggested keys before publishing.');
+      const shortRows = shortRowCharset(cellsPerRow);
+      setMappingNotice(charLines.some((l) => l.includes(UNASSIGNED_CHAR)) && !shortRows
+        ? 'Some characters on this sheet could not be named. Replace each □ in the list with the character drawn in that spot, then build.'
+        : shortRows
+          ? 'Short rows detected. Consecutive capitals are suggested. Check every row and replace each □ before building.'
+          : 'The maker assigns keys by position. Check the original shapes against the suggested keys before publishing.');
       lastImgRef.current = img;
       captureSheet(img);
       // Hold the build when the charset is unusable, or when an armed charset

@@ -196,3 +196,26 @@ test('keep mine dismisses the charset suggestion and leaves the box alone', asyn
   await expect(prompt).toHaveCount(0);
   await expect(charsetBox(page)).toHaveValue(LEGACY_ACCENT_ROWS.join('\n'));
 });
+
+test('an 8-row sheet past the punctuation bank marks overflow cells unassigned instead of repeating', async ({ page }) => {
+  await page.goto('/make');
+  await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
+  const EIGHT = [
+    'ABCDEFGHIJKLM',
+    'NOPQRSTUVWXYZ',
+    'abcdefghijklm',
+    'nopqrstuvwxyz',
+    '0123456789',
+    'H'.repeat(17),
+    'H'.repeat(18),
+    'H'.repeat(13),
+  ];
+  await feedSheet(page, EIGHT);
+  const alert = page.locator('#maker-charset').locator('..').getByRole('alert');
+  await expect(alert).toContainText('Replace each □', { timeout: 60_000 });
+  await expect(alert).not.toContainText('more than once');
+  const lines = (await page.locator('#maker-charset').inputValue()).split('\n');
+  expect(lines).toHaveLength(8);
+  expect(lines[7]).toBe('□'.repeat(13));
+  await page.screenshot({ path: 'test-results/charset-overflow-unassigned.png', fullPage: true });
+});
