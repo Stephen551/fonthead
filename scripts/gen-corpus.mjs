@@ -42,12 +42,28 @@ const TITLED_FACES = {
 };
 const TITLED_TRUTH = ['~', '~', ...ROWS];
 
+// Accented tuning sheets: the five standard letter and digit rows followed by
+// four accented Latin rows, spanning serif, script, hand, and mono faces.
+const ACCENT_EXTRA_ROWS = [
+  'ÁÀÂÃÄÅÉÈÊËÍÌÎÏ',
+  'ÓÒÔÕÖÚÙÛÜÝŸÑÇ',
+  'áàâãäåéèêëíìîï',
+  'óòôõöúùûüýÿñç',
+];
+const ACCENT_ROWS = [...ROWS.slice(0, 5), ...ACCENT_EXTRA_ROWS];
+const ACCENT_FACES = {
+  'accents-serif-georgia': FACES['serif-georgia'],
+  'accents-script-gabriola': FACES['script-gabriola'],
+  'accents-hand-segoeprint': FACES['hand-segoeprint'],
+  'accents-mono-consolas': FACES['mono-consolas'],
+};
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 100, height: 100 } });
 await page.setContent('<body></body>');
 
 const results = await page.evaluate(
-  async ({ faces, rows, titledFaces, titleText, captionText }) => {
+  async ({ faces, rows, titledFaces, titleText, captionText, accentFaces, accentRows }) => {
     const made = {};
     const skipped = [];
     const hasFace = (family) => {
@@ -64,12 +80,11 @@ const results = await page.evaluate(
       return !(Math.abs(a - b) < 0.5 && Math.abs(a - c) < 0.5);
     };
 
-    const renderSheet = (spec, header) => {
+    const renderSheet = (spec, header, sheetRows = rows, rowH = 265, baselineFrac = 0.62) => {
       const W = 2200;
-      const rowH = 265;
       const headerH = header ? 390 : 0;
       const top = 70 + headerH;
-      const H = top + rows.length * rowH + 40;
+      const H = top + sheetRows.length * rowH + 40;
       const canvas = document.createElement('canvas');
       canvas.width = W;
       canvas.height = H;
@@ -102,8 +117,8 @@ const results = await page.evaluate(
         ctx.fillText(header.caption, W / 2, 315);
       }
 
-      rows.forEach((row, r) => {
-        const baseline = top + r * rowH + rowH * 0.62;
+      sheetRows.forEach((row, r) => {
+        const baseline = top + r * rowH + rowH * baselineFrac;
         const n = row.length;
         const cellW = W / n;
         // size the row so its widest glyph leaves a clear slicing gap
@@ -137,21 +152,50 @@ const results = await page.evaluate(
       }
       madeTitled[name] = renderSheet(spec, { title: titleText, caption: captionText });
     }
-    return { made, madeTitled, skipped };
+    const madeAccents = {};
+    for (const [name, spec] of Object.entries(accentFaces)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeAccents[name] = renderSheet(spec, null, accentRows, 300, 0.68);
+    }
+    return { made, madeTitled, madeAccents, skipped };
   },
-  { faces: FACES, rows: ROWS, titledFaces: TITLED_FACES, titleText: TITLED_TITLE, captionText: TITLED_CAPTION },
+  {
+    faces: FACES,
+    rows: ROWS,
+    titledFaces: TITLED_FACES,
+    titleText: TITLED_TITLE,
+    captionText: TITLED_CAPTION,
+    accentFaces: ACCENT_FACES,
+    accentRows: ACCENT_ROWS,
+  },
 );
 
 const titledOnly = process.argv.includes('--titled-only');
-if (!titledOnly) {
+const accentsOnly = process.argv.includes('--accents-only');
+const written = [];
+if (!titledOnly && !accentsOnly) {
   for (const [name, b64] of Object.entries(results.made)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+    written.push(name);
   }
 }
-for (const [name, b64] of Object.entries(results.madeTitled)) {
-  writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
-  writeFileSync(`${OUT}/${name}.txt`, TITLED_TRUTH.join('\n') + '\n', 'utf8');
+if (!accentsOnly) {
+  for (const [name, b64] of Object.entries(results.madeTitled)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, TITLED_TRUTH.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
 }
-console.log(`written: ${[...(titledOnly ? [] : Object.keys(results.made)), ...Object.keys(results.madeTitled)].join(', ')}`);
+if (!titledOnly) {
+  for (const [name, b64] of Object.entries(results.madeAccents)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, ACCENT_ROWS.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+console.log(`written: ${written.join(', ')}`);
 if (results.skipped.length) console.log(`skipped (face not installed): ${results.skipped.join(', ')}`);
 await browser.close();

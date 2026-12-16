@@ -12,6 +12,50 @@
       "alert": ""
     },
     {
+      "name": "corpus/accents-hand-segoeprint",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-mono-consolas",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-script-gabriola",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-serif-georgia",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
       "name": "corpus/blackletter-oldenglish",
       "outcome": "EXACT",
       "rank": 1,
@@ -266,15 +310,15 @@
     }
   ],
   "totals": {
-    "sheets": 24,
+    "sheets": 28,
     "outcomes": {
       "EXACT": 22,
-      "BLANKS": 0,
+      "BLANKS": 4,
       "WRONG_FLAGGED": 2,
       "WRONG_SILENT": 0
     },
-    "correct": 1684,
-    "blank": 55,
+    "correct": 1932,
+    "blank": 271,
     "wrong": 203
   }
 }
