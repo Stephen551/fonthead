@@ -31,6 +31,8 @@ npm run check            # generate Cloudflare bindings and check Astro/TypeScri
 npm test                 # unit regressions
 npm run test:e2e         # browser flows and real font exports
 npm run test:corpus      # monochrome + color typographic corpus
+npm run score:charset    # measure maker character naming against truth files and update baseline
+npm run score:charset -- --check  # fail if any known sheet regresses against the saved baseline
 npm run preview          # wrangler dev on the built Worker (prod-like, local bindings)
 npm run deploy           # astro build && wrangler deploy
 npm run cf-typegen       # regenerate worker-configuration.d.ts after wrangler.jsonc edits
@@ -47,6 +49,28 @@ Two Workers share the one D1 database: **`fonthead`** (the app) and
 
 Secrets (`BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`) live in `.dev.vars` locally and
 in `wrangler secret put` for production. Never committed.
+
+### Character naming scoreboard
+
+Measures what character list the maker chooses for every fixture sheet with a
+truth file, running each sheet through the real `/make` page in Chromium with
+preset arming cleared:
+
+- `npm run score:charset` prints the per-sheet score table and totals, and
+  updates `e2e-corpus/charset-baseline.json` (plus
+  `e2e/fixtures/private/baseline.local.json` when private sheets are present).
+- `npm run score:charset -- --check` compares against the saved baseline(s)
+  without rewriting them and exits non-zero if any sheet gets worse, if the
+  `EXACT` count drops, or if a baseline sheet is missing.
+- **Truth files:** for `name.png`, place `name.txt` beside it with one line per
+  row top to bottom holding the exact drawn characters with no spaces. A line
+  containing only `~` marks a non-character row (title or caption) that the
+  maker should assign no characters to.
+- **Private sheets:** place visitor sheets and their `.txt` truth files in
+  `e2e/fixtures/private/`. The folder is gitignored except `.gitkeep`, and its
+  results are written only to `e2e/fixtures/private/baseline.local.json`.
+- **Merge rule:** any change to character naming may only merge when
+  `npm run score:charset -- --check` passes.
 
 ## Routes
 
