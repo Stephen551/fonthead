@@ -12,7 +12,7 @@ Between 2026-12-06 and 2026-12-15, at least three visitors uploaded alphabet she
 
 A third issue sat in the same loop: when fewer bank symbols remained than a row had cells, the guessed line came back shorter than the row's cell count.
 
-Immediately after the guess, `mappingProblems` in `src/lib/maker-checks.ts` rejected the maker's own output with `"Each character needs its own key. Repeated: ..."`. Visitors saw a repeat error for symbols they had never typed and had no clear action to take.
+Immediately after the guess, `mappingProblems` in `src/lib/maker-checks.ts` rejected the maker's own output with the old repeat-key error (`"Repeated: ..."`). Visitors saw a repeat error for symbols they had never typed and had no clear action to take.
 
 ## Decision
 
@@ -26,7 +26,7 @@ Immediately after the guess, `mappingProblems` in `src/lib/maker-checks.ts` reje
    `mappingProblems` already exempts `□` from the repeat check and holds the build with `"Replace each □ with the character shown in that cell."`. Telling a visitor which cells could not be named is honest and actionable; guessing a duplicate symbol and reporting a repeat error is not.
 
 2. **Make the two user-facing messages plain.**
-   - In `mappingProblems` (`src/lib/maker-checks.ts`), replace `"Each character needs its own key. Repeated: ..."` with:
+   - In `mappingProblems` (`src/lib/maker-checks.ts`), replace the previous repeat-key wording with:
      `These characters are in your list more than once: ${[...repeated].join(' ')}. Each character can be used once, so remove the extras.`
      All validation rules in `mappingProblems` remain unchanged; only this wording changes.
    - In `onFile` (`src/components/Maker.tsx`), add a notice branch checked before the short-row and default notices: when the guessed charset contains `□` and `shortRowCharset(cellsPerRow)` is null, display:
@@ -37,7 +37,7 @@ Immediately after the guess, `mappingProblems` in `src/lib/maker-checks.ts` reje
 
 ## Consequences
 
-- **Admin failure log wording change:** The admin failure log stores failure message text verbatim. Repeat failures recorded after this ships will appear under the new wording (`"These characters are in your list more than once: ..."`) while historical records retain `"Each character needs its own key. Repeated: ..."`. Any filtering or trend comparison across the deploy boundary should account for both strings.
+- **Admin failure log wording change:** The admin failure log stores failure message text verbatim. Repeat failures recorded after this ships will appear under the new wording (`"These characters are in your list more than once: ..."`) while historical records retain the previous `"Repeated: ..."` wording. Any filtering or trend comparison across the deploy boundary should account for both strings.
 - Visitors uploading non-prompt sheets with extra rows or symbol cells no longer hit a self-inflicted repeat error; the maker holds the build and points directly to the `□` cells to fill in.
 - Title detection, OCR, and model-based letter recognition remain out of scope and can be layered on later without altering this invariant.
 
