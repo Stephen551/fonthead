@@ -50,6 +50,85 @@ export const MARK_TILDE_MIN_ASPECT = 1.6;
 export const MARK_TILDE_MIN_RESIDUAL = 0.07;
 export const MARK_SLANT_MIN_SLOPE = 0.1;
 
+// Starting row-case decision constants (Prompt 7 Part B). Only tuned on the tuning set.
+export const CASE_HEIGHT_MIN_RATIO = 1.2;
+export const CASE_VOTE_MIN_COUNT = 3;
+export const CASE_VOTE_MIN_AGREE = 0.75;
+export const CASE_DISTINCT_LETTERS = new Set('abdefghijlmnqrt'.split(''));
+
+export type RowCase = 'upper' | 'lower';
+export type RowCaseDecision = RowCase | 'undecided';
+
+export interface RowCaseInput {
+  bareLetters: string[];
+  rowMedianBodyH?: number | null;
+  capMedianBodyH?: number | null;
+  lowMedianBodyH?: number | null;
+}
+
+export interface RowCaseResult {
+  rowCase: RowCaseDecision;
+  heightCase: RowCase | null;
+  voteCase: RowCase | null;
+  upperVotes: number;
+  lowerVotes: number;
+}
+
+/** Decide an accent row's case from two independent pieces of evidence:
+ *  1) body height relative to known capital and lowercase rows (when capH >= 1.2 * lowH), and
+ *  2) a vote of case-distinct bare letters (ignoring c,k,o,p,s,u,v,w,x,y,z) with >= 3 votes and >= 75% agreement.
+ *  Disagreement or absence of both returns 'undecided' so the row stays blank. */
+export function decideRowCase(input: RowCaseInput): RowCaseResult {
+  const { bareLetters, rowMedianBodyH, capMedianBodyH, lowMedianBodyH } = input;
+
+  let heightCase: RowCase | null = null;
+  if (
+    capMedianBodyH != null &&
+    lowMedianBodyH != null &&
+    rowMedianBodyH != null &&
+    capMedianBodyH > 0 &&
+    lowMedianBodyH > 0 &&
+    rowMedianBodyH > 0 &&
+    capMedianBodyH >= lowMedianBodyH * CASE_HEIGHT_MIN_RATIO
+  ) {
+    const distCap = Math.abs(rowMedianBodyH - capMedianBodyH);
+    const distLow = Math.abs(rowMedianBodyH - lowMedianBodyH);
+    if (distCap < distLow) heightCase = 'upper';
+    else if (distLow < distCap) heightCase = 'lower';
+  }
+
+  let upperVotes = 0;
+  let lowerVotes = 0;
+  for (const ch of bareLetters) {
+    if (!/^[A-Za-z]$/.test(ch)) continue;
+    if (!CASE_DISTINCT_LETTERS.has(ch.toLowerCase())) continue;
+    if (ch >= 'A' && ch <= 'Z') upperVotes++;
+    else lowerVotes++;
+  }
+
+  const totalVotes = upperVotes + lowerVotes;
+  let voteCase: RowCase | null = null;
+  if (
+    totalVotes >= CASE_VOTE_MIN_COUNT &&
+    Math.max(upperVotes, lowerVotes) / totalVotes >= CASE_VOTE_MIN_AGREE
+  ) {
+    voteCase = upperVotes > lowerVotes ? 'upper' : 'lower';
+  }
+
+  let rowCase: RowCaseDecision;
+  if (heightCase !== null && voteCase !== null) {
+    rowCase = heightCase === voteCase ? heightCase : 'undecided';
+  } else if (heightCase !== null) {
+    rowCase = heightCase;
+  } else if (voteCase !== null) {
+    rowCase = voteCase;
+  } else {
+    rowCase = 'undecided';
+  }
+
+  return { rowCase, heightCase, voteCase, upperVotes, lowerVotes };
+}
+
 const COMBINING_MARK: Record<AccentMark, string> = {
   acute: '\u0301',
   grave: '\u0300',
