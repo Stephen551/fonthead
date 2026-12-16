@@ -1,0 +1,258 @@
+{
+  "sheets": [
+    {
+      "name": "black-script",
+      "outcome": "WRONG_SILENT",
+      "rank": 4,
+      "correct": 62,
+      "blank": 0,
+      "wrong": 12,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/blackletter-oldenglish",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/condensed-impact",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/hand-segoeprint",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/light-segoe",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/marker-inkfree",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/mono-consolas",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/narrow-arial",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/rounded-comic",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/script-brush",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/script-corsiva",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/script-gabriola",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/script-segoe",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/serif-georgia",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/serif-italic-times",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "elegant-calligraphy-sheet",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 92,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": ""
+    },
+    {
+      "name": "elegant-script",
+      "outcome": "WRONG_SILENT",
+      "rank": 4,
+      "correct": 62,
+      "blank": 0,
+      "wrong": 12,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "extended-latin-sheet",
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
+      "correct": 0,
+      "blank": 0,
+      "wrong": 119,
+      "makerRows": 8,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "graffiti-variation-1",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 92,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": ""
+    },
+    {
+      "name": "graffiti-variation-2",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 92,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": ""
+    },
+    {
+      "name": "graffiti-variation-3",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 92,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": ""
+    },
+    {
+      "name": "tight-extended-latin-sheet",
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
+      "correct": 0,
+      "blank": 55,
+      "wrong": 84,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    }
+  ],
+  "totals": {
+    "sheets": 22,
+    "outcomes": {
+      "EXACT": 18,
+      "BLANKS": 0,
+      "WRONG_FLAGGED": 2,
+      "WRONG_SILENT": 2
+    },
+    "correct": 1514,
+    "blank": 55,
+    "wrong": 227
+  }
+}

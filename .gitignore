@@ -61,3 +61,7 @@ nav-*.png
 font-*.png
 .judge-panel.mjs
 check_pages.cjs
+
+# private visitor sheets and local scoreboard baseline — never commit
+e2e/fixtures/private/*
+!e2e/fixtures/private/.gitkeep
