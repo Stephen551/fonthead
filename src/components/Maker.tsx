@@ -18,6 +18,7 @@ import {
   fileToImage,
   detectGeometry,
   AUTO_FINE_ROWH,
+  guessCharsetDetail,
   guessCharsetFromRows,
   inspectBuiltFont,
   type BuiltFontChecks,
@@ -963,8 +964,9 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const medRowH = rowHs.length ? rowHs[Math.floor(rowHs.length / 2)] : 0;
       fineAutoRef.current = medRowH > 0 && medRowH < AUTO_FINE_ROWH;
       if (!fineTouched && fineAutoRef.current !== fineDetail) setFineDetail(fineAutoRef.current);
-      const charLines =
-        armed && (isColor || armed.length === cellsPerRow.length || armed.some(l => /[^\x00-\x7f]/.test(l))) ? armed : guessCharsetFromRows(cellsPerRow);
+      const guessDetail = guessCharsetDetail(cellsPerRow);
+      const useArmed = !!(armed && (isColor || armed.length === cellsPerRow.length || armed.some(l => /[^\x00-\x7f]/.test(l))));
+      const charLines = useArmed ? armed : guessDetail.lines;
       setCharsetText(charLines.join('\n'));
       buildSourceRef.current = 'upload';
       const shortRows = shortRowCharset(cellsPerRow);
@@ -975,6 +977,42 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           : 'The maker assigns keys by position. Check the original shapes against the suggested keys before publishing.');
       lastImgRef.current = img;
       captureSheet(img);
+      const shadowOn = typeof localStorage !== 'undefined' && localStorage.getItem('fh-test-reader-shadow') === '1';
+      const runReaderShadow = async () => {
+        try {
+          const [{ readSheetRows }, { classifyRows, evaluateGuessTrust, groupMarkBands }] = await Promise.all([
+            import('../lib/sheet-reader'),
+            import('../lib/sheet-reader-plan'),
+          ]);
+          const trust = evaluateGuessTrust(guessDetail.lines, guessDetail.bankGuessed, cellsPerRow);
+          const grouped = groupMarkBands(geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length })));
+          const { readings, loadMs, readMs } = await readSheetRows(img, grouped, geom.h);
+          const classified = classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells })));
+          const readerCharset = classified
+            .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
+            .map((r) => r.line);
+          (window as unknown as { __readerShadow?: unknown }).__readerShadow = {
+            trusted: trust.trusted,
+            hasBlank: trust.hasBlank,
+            bankGuessed: trust.bankGuessed,
+            fitsRows: trust.fitsRows,
+            charset: readerCharset,
+            kinds: classified.map((r) => r.kind),
+            mappingProblems: mappingProblems(readerCharset),
+            texts: readings.map((r) => r.text),
+            scores: readings.map((r) => r.score),
+            detectedRowCount: geom.rows.length,
+            groupedRowCount: grouped.length,
+            loadMs,
+            readMs,
+          };
+        } catch (err) {
+          (window as unknown as { __readerShadow?: unknown }).__readerShadow = {
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      };
+      if (shadowOn) (window as unknown as { __readerShadow?: unknown }).__readerShadow = undefined;
       // Hold the build when the charset is unusable, or when an armed charset
       // does not fit the sheet's row shape and a known layout does: the maker
       // picks in the prompt above the charset box instead of getting a
@@ -983,10 +1021,12 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       if (mappingProblems(charLines).length || (!isColor && charLines === armed && suggestCharsetLayout(cellsPerRow, charLines))) {
         setDetectedRows(sheetRowCount(geom.rows.map(r => [r.y0, r.y1]), charLines));
         setPhase('idle');
+        if (shadowOn) void runReaderShadow();
         return;
       }
       await run(() => Promise.resolve(img), charLines);
       if (isColor) setDetectedRows(geom.rows.length);
+      if (shadowOn) void runReaderShadow();
     } catch (e) {
       recordFailure(e instanceof Error ? e.message : 'could not read that image', 'upload');
     }

@@ -1,21 +1,23 @@
 import { test, expect, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
-import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
+import { mappingProblems, UNASSIGNED_CHAR } from '../src/lib/maker-checks';
 
 const ROOT = process.cwd();
 const FIXTURES_DIR = join(ROOT, 'e2e', 'fixtures');
 const PRIVATE_DIR = join(FIXTURES_DIR, 'private');
 const COMMITTED_BASELINE_PATH = join(ROOT, 'e2e-corpus', 'charset-baseline.json');
 const PRIVATE_BASELINE_PATH = join(PRIVATE_DIR, 'baseline.local.json');
+const READER_SHADOW_OUT_PATH = join(ROOT, 'test-results', 'charset-reader-shadow.json');
 
 const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 
-// Only `npm run score:charset` (without --check) sets CHARSET_SCORE_MODE=write.
-// Every other invocation (including `--check` and `npm run test:corpus`) runs
-// read-only and never rewrites a baseline file.
-const WRITE_MODE = process.env.CHARSET_SCORE_MODE === 'write';
-const CHECK_MODE = process.env.CHARSET_SCORE_MODE === 'check' || !WRITE_MODE;
+// Only `npm run score:charset` (without --check / --reader) sets CHARSET_SCORE_MODE=write.
+// Every other invocation runs read-only and never rewrites a baseline file.
+const SCORE_MODE = process.env.CHARSET_SCORE_MODE ?? 'check';
+const WRITE_MODE = SCORE_MODE === 'write';
+const READER_MODE = SCORE_MODE === 'reader';
+const CHECK_MODE = SCORE_MODE === 'check' || (!WRITE_MODE && !READER_MODE);
 
 type Outcome = 'EXACT' | 'BLANKS' | 'WRONG_FLAGGED' | 'WRONG_SILENT';
 
@@ -317,27 +319,154 @@ async function waitUntilSettled(page: Page): Promise<void> {
   );
 }
 
+interface ReaderShadowPayload {
+  error?: string;
+  trusted?: boolean;
+  hasBlank?: boolean;
+  bankGuessed?: boolean;
+  fitsRows?: boolean;
+  charset?: string[];
+  kinds?: Array<'known' | 'words' | 'unnamed'>;
+  mappingProblems?: string[];
+  texts?: string[];
+  scores?: number[];
+  detectedRowCount?: number;
+  groupedRowCount?: number;
+  loadMs?: number;
+  readMs?: number;
+}
+
+interface ShadowSheetEntry {
+  name: string;
+  isPrivate: boolean;
+  trusted: boolean;
+  hasBlank: boolean;
+  bankGuessed: boolean;
+  fitsRows: boolean;
+  today: SheetScore;
+  reader: SheetScore;
+  combined: SheetScore;
+  kinds: Array<'known' | 'words' | 'unnamed'>;
+  texts: string[];
+  detectedRowCount: number;
+  groupedRowCount: number;
+  loadMs: number;
+  readMs: number;
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+function formatOutcomeBrief(s: SheetScore): string {
+  return `${s.outcome}(${s.correct}/${s.blank}/${s.wrong})`;
+}
+
+function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): string {
+  const nameW = Math.max(12, ...entries.map((e) => e.name.length));
+  const colW = 24;
+  const header = [
+    'SHEET'.padEnd(nameW),
+    'TRUST'.padEnd(5),
+    'TODAY (c/b/w)'.padEnd(colW),
+    'READER (c/b/w)'.padEnd(colW),
+    'COMBINED (c/b/w)'.padEnd(colW),
+    'LOAD'.padStart(6),
+    'READ'.padStart(6),
+  ].join('  ');
+  const rule = '-'.repeat(header.length);
+  const lines = [header, rule];
+  for (const e of entries) {
+    lines.push(
+      [
+        e.name.padEnd(nameW),
+        (e.trusted ? 'yes' : 'no').padEnd(5),
+        formatOutcomeBrief(e.today).padEnd(colW),
+        formatOutcomeBrief(e.reader).padEnd(colW),
+        formatOutcomeBrief(e.combined).padEnd(colW),
+        `${e.loadMs}ms`.padStart(6),
+        `${e.readMs}ms`.padStart(6),
+      ].join('  '),
+    );
+  }
+  lines.push(rule);
+  const summarize = (label: string, scores: SheetScore[]) => {
+    const t = computeTotals(scores);
+    return (
+      `${label.padEnd(8)} (${t.sheets} sheets): ` +
+      `EXACT=${t.outcomes.EXACT} BLANKS=${t.outcomes.BLANKS} WRONG_FLAGGED=${t.outcomes.WRONG_FLAGGED} WRONG_SILENT=${t.outcomes.WRONG_SILENT} | ` +
+      `cells: correct=${t.correct} blank=${t.blank} wrong=${t.wrong}`
+    );
+  };
+  lines.push(summarize('TODAY', entries.map((e) => e.today)));
+  lines.push(summarize('READER', entries.map((e) => e.reader)));
+  lines.push(summarize('COMBINED', entries.map((e) => e.combined)));
+
+  const loadTimes = entries.map((e) => e.loadMs);
+  const readTimes = entries.map((e) => e.readMs);
+  const slowestLoad = entries.reduce((a, b) => (b.loadMs > a.loadMs ? b : a), entries[0]);
+  const slowestRead = entries.reduce((a, b) => (b.readMs > a.readMs ? b : a), entries[0]);
+  if (entries.length > 0) {
+    lines.push(
+      `TIMING (${elapsedSec.toFixed(1)}s total): ` +
+        `load median=${median(loadTimes)}ms slowest=${slowestLoad.loadMs}ms (${slowestLoad.name}) | ` +
+        `read median=${median(readTimes)}ms slowest=${slowestRead.readMs}ms (${slowestRead.name})`,
+    );
+  }
+
+  const better = entries.filter((e) => isImproved(e.combined, e.today));
+  const worse = entries.filter((e) => isWorse(e.combined, e.today));
+  lines.push('');
+  lines.push(`COMBINED better than TODAY (${better.length}):`);
+  if (better.length === 0) {
+    lines.push('  (none)');
+  } else {
+    for (const e of better) {
+      lines.push(`  ${e.name}: ${formatOutcomeBrief(e.today)} -> ${formatOutcomeBrief(e.combined)}`);
+    }
+  }
+  lines.push(`COMBINED worse than TODAY (${worse.length}):`);
+  if (worse.length === 0) {
+    lines.push('  (none)');
+  } else {
+    for (const e of worse) {
+      lines.push(`  ${e.name}: ${formatOutcomeBrief(e.today)} -> ${formatOutcomeBrief(e.combined)}`);
+    }
+  }
+
+  return lines.join('\n');
+}
+
 const committedEntries = collectSheets(FIXTURES_DIR, FIXTURES_DIR, false, PRIVATE_DIR);
 const privateEntries = collectSheets(PRIVATE_DIR, PRIVATE_DIR, true);
 const allEntries = [...committedEntries, ...privateEntries];
 
 const committedScores: SheetScore[] = [];
 const privateScores: SheetScore[] = [];
+const shadowEntries: ShadowSheetEntry[] = [];
 const suiteStartMs = Date.now();
 
 test.describe.serial('charset naming scoreboard', () => {
   for (const entry of allEntries) {
     test(`score: ${entry.name}`, async ({ page }) => {
-      await page.addInitScript(() => {
+      await page.addInitScript((enableReaderShadow) => {
         try {
           localStorage.setItem('fh-maker-tour-seen', '1');
           localStorage.setItem('fh-analytics-exclude', '1');
           localStorage.removeItem('fh-gen-charset');
           localStorage.removeItem('fh-gen-charset-supplement');
+          if (enableReaderShadow) {
+            localStorage.setItem('fh-test-reader-shadow', '1');
+          } else {
+            localStorage.removeItem('fh-test-reader-shadow');
+          }
         } catch {
           /* private mode */
         }
-      });
+      }, READER_MODE);
 
       await page.goto('/make');
       await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
@@ -358,11 +487,82 @@ test.describe.serial('charset naming scoreboard', () => {
       } else {
         committedScores.push(score);
       }
+
+      if (READER_MODE) {
+        await page.waitForFunction(
+          () => (window as unknown as { __readerShadow?: unknown }).__readerShadow !== undefined,
+          undefined,
+          { timeout: 150_000 },
+        );
+        const shadow = await page.evaluate(
+          () => (window as unknown as { __readerShadow?: ReaderShadowPayload }).__readerShadow,
+        );
+        expect(shadow?.error, `reader shadow error on ${entry.name}: ${shadow?.error ?? ''}`).toBeUndefined();
+
+        const readerRows = shadow?.charset ?? [];
+        const readerProblems = shadow?.mappingProblems ?? [];
+        const readerScore = scoreSheet(
+          entry.name,
+          readerRows,
+          truthCharRows,
+          readerProblems.length > 0,
+          readerProblems.join(' '),
+        );
+
+        const trusted = !!shadow?.trusted;
+        const combinedRows = trusted ? makerRows : readerRows;
+        const combinedProblems = trusted ? mappingProblems(makerRows) : readerProblems;
+        const combinedScore = scoreSheet(
+          entry.name,
+          combinedRows,
+          truthCharRows,
+          combinedProblems.length > 0,
+          combinedProblems.join(' '),
+        );
+
+        shadowEntries.push({
+          name: entry.name,
+          isPrivate: entry.isPrivate,
+          trusted,
+          hasBlank: !!shadow?.hasBlank,
+          bankGuessed: !!shadow?.bankGuessed,
+          fitsRows: !!shadow?.fitsRows,
+          today: score,
+          reader: readerScore,
+          combined: combinedScore,
+          kinds: shadow?.kinds ?? [],
+          texts: shadow?.texts ?? [],
+          detectedRowCount: shadow?.detectedRowCount ?? 0,
+          groupedRowCount: shadow?.groupedRowCount ?? 0,
+          loadMs: shadow?.loadMs ?? 0,
+          readMs: shadow?.readMs ?? 0,
+        });
+      }
     });
   }
 
   test('scoreboard report and baseline check', async () => {
     const elapsedSec = (Date.now() - suiteStartMs) / 1000;
+
+    if (READER_MODE) {
+      console.log('\n' + formatShadowReport(shadowEntries, elapsedSec));
+      mkdirSync(dirname(READER_SHADOW_OUT_PATH), { recursive: true });
+      const payload = {
+        elapsedSec: Number(elapsedSec.toFixed(1)),
+        totals: {
+          today: computeTotals(shadowEntries.map((e) => e.today)),
+          reader: computeTotals(shadowEntries.map((e) => e.reader)),
+          combined: computeTotals(shadowEntries.map((e) => e.combined)),
+        },
+        better: shadowEntries.filter((e) => isImproved(e.combined, e.today)).map((e) => e.name),
+        worse: shadowEntries.filter((e) => isWorse(e.combined, e.today)).map((e) => e.name),
+        sheets: shadowEntries,
+      };
+      writeFileSync(READER_SHADOW_OUT_PATH, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+      console.log(`\nWrote shadow report: ${READER_SHADOW_OUT_PATH}`);
+      return;
+    }
+
     const allScores = [...committedScores, ...privateScores];
 
     console.log('\n' + formatTable(allScores, elapsedSec));
