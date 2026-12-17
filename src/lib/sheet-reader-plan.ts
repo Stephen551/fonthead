@@ -11,6 +11,13 @@ export const KNOWN_ROW_CELL_CHECK_WAIVED_AT = 0.9;
 export const WORDS_MIN_LETTERS = 6;
 export const WORDS_MIN_SEPARATED_REPEATS = 3;
 
+// Fixed thresholds for the guess contradiction guard (ADR 0096). Do not tune.
+export const GUESS_GUARD_MIN_SCORE = 0.8;
+export const GUESS_GUARD_MIN_LENGTH_RATIO = 0.6;
+export const GUESS_GUARD_MAX_SIMILARITY = 0.3;
+export const GUESS_GUARD_MIN_ROWS = 2;
+export const GUESS_GUARD_MIN_DISAGREE_RATIO = 0.5;
+
 export interface DetectedRowBand {
   y0: number;
   y1: number;
@@ -300,4 +307,54 @@ export function evaluateGuessTrust(lines: string[], bankGuessed: boolean, cellsP
     bankGuessed,
     fitsRows,
   };
+}
+
+export interface GuessContradictionInput {
+  detectedRowCount: number;
+  groupedRows: ReadonlyArray<{ cells: number }>;
+  readings: ReadonlyArray<{ text: string; score: number }>;
+  guessLines: ReadonlyArray<string>;
+}
+
+export type GuessContradiction =
+  | { contradicted: true; reason: 'marks' | 'readings' }
+  | { contradicted: false; reason: null };
+
+/** Detect when the sheet reader ran, fell back to today's position guess, and
+ *  holds strong evidence that the guess does not match the sheet. */
+export function guessContradicted(input: GuessContradictionInput): GuessContradiction {
+  const { detectedRowCount, groupedRows, readings, guessLines } = input;
+
+  // Rule 1, marks treated as rows: mark bands were joined into letter rows,
+  // while the guess assumes no accented Latin letters (U+00C0..U+024F).
+  if (
+    groupedRows.length < detectedRowCount &&
+    !guessLines.some((line) => /[\u00C0-\u024F]/.test(line.normalize('NFC')))
+  ) {
+    return { contradicted: true, reason: 'marks' };
+  }
+
+  // Rule 2, readings disagree: only when grouped and detected counts match.
+  if (groupedRows.length === detectedRowCount) {
+    let checked = 0;
+    let disagreed = 0;
+    const count = Math.min(groupedRows.length, guessLines.length);
+    for (let i = 0; i < count; i++) {
+      const guessLine = guessLines[i];
+      if (!guessLine || !isLettersOrDigitsOnly(guessLine)) continue;
+      checked++;
+      const reading = readings[i];
+      if (!reading || reading.score < GUESS_GUARD_MIN_SCORE) continue;
+      const normalized = normalizeReadText(reading.text);
+      const readLen = Array.from(normalized).length;
+      if (readLen < groupedRows[i].cells * GUESS_GUARD_MIN_LENGTH_RATIO) continue;
+      const sim = similarity(normalized.toUpperCase(), guessLine.toUpperCase());
+      if (sim < GUESS_GUARD_MAX_SIMILARITY) disagreed++;
+    }
+    if (checked >= GUESS_GUARD_MIN_ROWS && disagreed / checked >= GUESS_GUARD_MIN_DISAGREE_RATIO) {
+      return { contradicted: true, reason: 'readings' };
+    }
+  }
+
+  return { contradicted: false, reason: null };
 }

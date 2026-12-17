@@ -68,14 +68,14 @@
     },
     {
       "name": "corpus/accents-test-light-segoe-y",
-      "outcome": "WRONG_SILENT",
-      "rank": 4,
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
       "correct": 0,
       "blank": 0,
       "wrong": 54,
       "makerRows": 7,
       "truthRows": 4,
-      "alert": ""
+      "alert": "This sheet does not look like the rows Fonthead guessed. Check the list against your sheet, then build."
     },
     {
       "name": "corpus/accents-test-rounded-comic-x",
@@ -90,14 +90,14 @@
     },
     {
       "name": "corpus/accents-test-rounded-comic-y",
-      "outcome": "WRONG_SILENT",
-      "rank": 4,
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
       "correct": 0,
       "blank": 0,
       "wrong": 54,
       "makerRows": 7,
       "truthRows": 4,
-      "alert": ""
+      "alert": "This sheet does not look like the rows Fonthead guessed. Check the list against your sheet, then build."
     },
     {
       "name": "corpus/accents-test-serif-italic-times-x",
@@ -112,14 +112,14 @@
     },
     {
       "name": "corpus/accents-test-serif-italic-times-y",
-      "outcome": "WRONG_SILENT",
-      "rank": 4,
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
       "correct": 0,
       "blank": 0,
       "wrong": 54,
       "makerRows": 7,
       "truthRows": 4,
-      "alert": ""
+      "alert": "This sheet does not look like the rows Fonthead guessed. Check the list against your sheet, then build."
     },
     {
       "name": "corpus/blackletter-oldenglish",
@@ -380,8 +380,8 @@
     "outcomes": {
       "EXACT": 22,
       "BLANKS": 6,
-      "WRONG_FLAGGED": 3,
-      "WRONG_SILENT": 3
+      "WRONG_FLAGGED": 6,
+      "WRONG_SILENT": 0
     },
     "correct": 2056,
     "blank": 379,

@@ -3,6 +3,7 @@ import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from '../sr
 import { DEFAULT_CHAR_LINES, guessCharsetDetail, guessCharsetFromRows } from '../src/lib/maker';
 import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
 import { classifyRows, groupMarkBands, mergePlanWithGuess } from '../src/lib/sheet-reader-plan';
+import { guessContradicted } from '../src/lib/sheet-reader-plan';
 
 const blanks = (n: number) => UNASSIGNED_CHAR.repeat(n);
 
@@ -339,5 +340,110 @@ describe('guessCharsetDetail', () => {
       expect(detail.lines).toEqual(guessCharsetFromRows(cells));
       expect(detail.bankGuessed).toBe(true);
     }
+  });
+});
+
+describe('guessContradicted', () => {
+  const standardSeven = guessCharsetFromRows([13, 13, 13, 13, 10, 13, 14]);
+  const standardSix = [...SPLIT_ALPHABET_ROWS, MARK_PRESET_ROWS[5]];
+  const sixCells = standardSix.map((line) => ({ cells: Array.from(line).length }));
+  const unrelatedSix = [
+    'ZXQWVPLKJHGFE',
+    'MNBVCXASDFGHJ',
+    'qwertzuiopasd',
+    'lkjhgfdsayxcv',
+    '9876543210',
+    '@@@@@@@@@@@@',
+  ];
+
+  it('G1: flags marks treated as rows when grouped < detected and guess has no accented Latin', () => {
+    expect(
+      guessContradicted({
+        detectedRowCount: 7,
+        groupedRows: [{ cells: 13 }, { cells: 14 }, { cells: 13 }, { cells: 14 }],
+        readings: [
+          { text: 'ooooooooooooo', score: 0.7 },
+          { text: 'aaaaaaaaaaaaaa', score: 0.7 },
+          { text: 'OOOOOOOOOOOOO', score: 0.7 },
+          { text: 'AAAAAAAAAAAAAA', score: 0.7 },
+        ],
+        guessLines: standardSeven,
+      }),
+    ).toEqual({ contradicted: true, reason: 'marks' });
+  });
+
+  it('G2: does not flag marks when guess lines already contain accented Latin (Á)', () => {
+    expect(
+      guessContradicted({
+        detectedRowCount: 7,
+        groupedRows: [{ cells: 13 }, { cells: 14 }, { cells: 13 }, { cells: 14 }],
+        readings: [
+          { text: 'ÁÀÂÃÄÅÉÈÊËÍÌÎÏ', score: 0.8 },
+          { text: 'ÓÒÔÕÖÚÙÛÜÝŸÑÇ', score: 0.8 },
+          { text: 'áàâãäåéèêëíìîï', score: 0.8 },
+          { text: 'óòôõöúùûüýÿñç', score: 0.8 },
+        ],
+        guessLines: ['ÁÀÂÃÄÅÉÈÊËÍÌÎÏ', 'ÓÒÔÕÖÚÙÛÜÝŸÑÇ', 'áàâãäåéèêëíìîï', 'óòôõöúùûüýÿñç'],
+      }),
+    ).toEqual({ contradicted: false, reason: null });
+  });
+
+  it('G3: does not flag when confident readings match the guess', () => {
+    expect(
+      guessContradicted({
+        detectedRowCount: 6,
+        groupedRows: sixCells,
+        readings: standardSix.map((text) => ({ text, score: 0.95 })),
+        guessLines: standardSix,
+      }),
+    ).toEqual({ contradicted: false, reason: null });
+  });
+
+  it('G4: flags readings when confident full-length readings disagree with the five letter/digit rows', () => {
+    expect(
+      guessContradicted({
+        detectedRowCount: 6,
+        groupedRows: sixCells,
+        readings: unrelatedSix.map((text) => ({ text, score: 0.95 })),
+        guessLines: standardSix,
+      }),
+    ).toEqual({ contradicted: true, reason: 'readings' });
+  });
+
+  it('G5: does not flag when reading scores are below 0.8 (0.4)', () => {
+    expect(
+      guessContradicted({
+        detectedRowCount: 6,
+        groupedRows: sixCells,
+        readings: unrelatedSix.map((text) => ({ text, score: 0.4 })),
+        guessLines: standardSix,
+      }),
+    ).toEqual({ contradicted: false, reason: null });
+  });
+
+  it('G6: does not flag when readings are too short (2 chars for a 13-cell row)', () => {
+    expect(
+      guessContradicted({
+        detectedRowCount: 6,
+        groupedRows: sixCells,
+        readings: unrelatedSix.map((text) => ({ text: text.slice(0, 2), score: 0.95 })),
+        guessLines: standardSix,
+      }),
+    ).toEqual({ contradicted: false, reason: null });
+  });
+
+  it('G7: does not flag when only one of the five letter/digit rows disagrees', () => {
+    const readings = standardSix.map((text, idx) => ({
+      text: idx === 0 ? unrelatedSix[0] : text,
+      score: 0.95,
+    }));
+    expect(
+      guessContradicted({
+        detectedRowCount: 6,
+        groupedRows: sixCells,
+        readings,
+        guessLines: standardSix,
+      }),
+    ).toEqual({ contradicted: false, reason: null });
   });
 });
