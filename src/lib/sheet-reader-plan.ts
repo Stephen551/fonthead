@@ -274,9 +274,12 @@ export function mergePlanWithGuess(
 
   if (wordsRows.length === 0 && groupedRowCount === detectedRowCount) {
     for (let i = 0; i < classified.length; i++) {
-      if (classified[i].kind !== 'unnamed') continue;
+      const cls = classified[i];
+      if (cls.kind !== 'unnamed') continue;
       const guessLine = guessLines[i];
       if (!guessLine || !isLettersOrDigitsOnly(guessLine)) continue;
+      const rowCells = Array.from(cls.line).filter((ch) => ch === UNASSIGNED_CHAR).length;
+      if (Math.abs(Array.from(guessLine).length - rowCells) > tolerance(guessLine)) continue;
       if ([...guessLine].some((ch) => usedChars.has(ch))) continue;
       lines[i] = guessLine;
       for (const ch of guessLine) usedChars.add(ch);

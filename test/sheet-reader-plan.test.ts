@@ -286,6 +286,34 @@ describe('mergePlanWithGuess', () => {
       wordsRows: [],
     });
   });
+
+  it('P6: keeps an unnamed row of 17 cells blank when the guess line is 26 lowercase letters', () => {
+    const classified = [
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'unnamed' as const, line: blanks(17) },
+    ];
+    expect(
+      mergePlanWithGuess(classified, 2, 2, [SPLIT_ALPHABET_ROWS[0], DEFAULT_CHAR_LINES[1]]),
+    ).toEqual({
+      use: 'reader',
+      lines: [SPLIT_ALPHABET_ROWS[0], blanks(17)],
+      wordsRows: [],
+    });
+  });
+
+  it('P7: fills an unnamed row of 13 cells when the guess line is NOPQRSTUVWXYZ', () => {
+    const classified = [
+      { kind: 'known' as const, line: SPLIT_ALPHABET_ROWS[0] },
+      { kind: 'unnamed' as const, line: blanks(13) },
+    ];
+    expect(
+      mergePlanWithGuess(classified, 2, 2, [SPLIT_ALPHABET_ROWS[0], SPLIT_ALPHABET_ROWS[1]]),
+    ).toEqual({
+      use: 'reader',
+      lines: [SPLIT_ALPHABET_ROWS[0], SPLIT_ALPHABET_ROWS[1]],
+      wordsRows: [],
+    });
+  });
 });
 
 describe('guessCharsetDetail', () => {

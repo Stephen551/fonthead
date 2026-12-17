@@ -10,17 +10,21 @@ const args = process.argv.slice(2);
 const check = args.includes('--check');
 const reader = args.includes('--reader');
 const tuning = args.includes('--tuning');
-const unknown = args.filter((a) => a !== '--check' && a !== '--reader' && a !== '--tuning');
+const regression = args.includes('--regression');
+const freshTest = args.includes('--fresh-test');
+const knownFlags = new Set(['--check', '--reader', '--tuning', '--regression', '--fresh-test']);
+const unknown = args.filter((a) => !knownFlags.has(a));
 if (unknown.length > 0) {
-  console.error(`Unknown argument(s): ${unknown.join(' ')}. Supported: --check, --reader, --tuning`);
+  console.error(`Unknown argument(s): ${unknown.join(' ')}. Supported: --check, --reader, --tuning, --regression, --fresh-test`);
   process.exit(2);
 }
 if (check && reader) {
   console.error('Cannot combine --check and --reader.');
   process.exit(2);
 }
-if (tuning && !reader) {
-  console.error('--tuning can only be used with --reader.');
+const filterFlags = [tuning ? 'tuning' : '', regression ? 'regression' : '', freshTest ? 'fresh-test' : ''].filter(Boolean);
+if (filterFlags.length > 0 && !reader) {
+  console.error('Filter flags can only be used with --reader.');
   process.exit(2);
 }
 
@@ -34,7 +38,7 @@ const result = spawnSync(
     env: {
       ...process.env,
       CHARSET_SCORE_MODE: mode,
-      CHARSET_SCORE_FILTER: tuning ? 'tuning' : '',
+      CHARSET_SCORE_FILTER: filterFlags.join(','),
     },
   },
 );

@@ -1,0 +1,9 @@
+ABCDEFGHIJKLM
+NOPQRSTUVWXYZ
+abcdefghijklm
+nopqrstuvwxyz
+0123456789
+óòôõöúùûüýÿñç
+áàâãäåéèêëíìîï
+ÓÒÔÕÖÚÙÛÜÝŸÑÇ
+ÁÀÂÃÄÅÉÈÊËÍÌÎÏ

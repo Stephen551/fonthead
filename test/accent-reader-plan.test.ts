@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMark, composeAccent, type MarkBitmap } from '../src/lib/accent-reader-plan';
+import { classifyMark, composeAccent, decideRowCase, type MarkBitmap } from '../src/lib/accent-reader-plan';
 
 function makeBitmap(w: number, h: number): MarkBitmap {
   return { w, h, data: new Uint8Array(w * h) };
@@ -122,5 +122,87 @@ describe('classifyMark', () => {
     drawDisk(bm, 28, 12, 4.0);
     drawDisk(bm, 46, 12, 4.0);
     expect(classifyMark(bm)).toBe('unknown');
+  });
+});
+
+describe('decideRowCase', () => {
+  it('returns the shared case when height and vote are both available and agree', () => {
+    const res = decideRowCase({
+      bareLetters: ['A', 'E', 'N', 'R'],
+      rowMedianBodyH: 138,
+      capMedianBodyH: 140,
+      lowMedianBodyH: 95,
+    });
+    expect(res.heightCase).toBe('upper');
+    expect(res.voteCase).toBe('upper');
+    expect(res.rowCase).toBe('upper');
+  });
+
+  it('returns undecided when height and vote are both available and disagree', () => {
+    const res = decideRowCase({
+      bareLetters: ['e', 'e', 'e', 'n'],
+      rowMedianBodyH: 138,
+      capMedianBodyH: 140,
+      lowMedianBodyH: 95,
+    });
+    expect(res.heightCase).toBe('upper');
+    expect(res.voteCase).toBe('lower');
+    expect(res.rowCase).toBe('undecided');
+  });
+
+  it('uses height case when height is available and vote is not available', () => {
+    const res = decideRowCase({
+      bareLetters: ['O', 'O', 'U', 'S'],
+      rowMedianBodyH: 96,
+      capMedianBodyH: 140,
+      lowMedianBodyH: 95,
+    });
+    expect(res.heightCase).toBe('lower');
+    expect(res.voteCase).toBeNull();
+    expect(res.rowCase).toBe('lower');
+  });
+
+  it('uses vote case when height is not available and vote is available', () => {
+    const res = decideRowCase({
+      bareLetters: ['A', 'A', 'E', 'E', 'n'],
+      rowMedianBodyH: 110,
+      capMedianBodyH: 110,
+      lowMedianBodyH: 100, // ratio 1.1 < 1.2 -> height unavailable
+    });
+    expect(res.heightCase).toBeNull();
+    expect(res.voteCase).toBe('upper');
+    expect(res.rowCase).toBe('upper');
+  });
+
+  it('returns undecided when neither height nor vote is available', () => {
+    const res = decideRowCase({
+      bareLetters: ['e', 'E', 'a', 'A'],
+      rowMedianBodyH: 100,
+      capMedianBodyH: null,
+      lowMedianBodyH: null,
+    });
+    expect(res.heightCase).toBeNull();
+    expect(res.voteCase).toBeNull();
+    expect(res.rowCase).toBe('undecided');
+  });
+
+  it('ignores look-alike letters: e e e o o o o o gives 3 lowercase votes -> lower', () => {
+    const res = decideRowCase({
+      bareLetters: ['e', 'e', 'e', 'O', 'O', 'O', 'O', 'O'],
+    });
+    expect(res.lowerVotes).toBe(3);
+    expect(res.upperVotes).toBe(0);
+    expect(res.voteCase).toBe('lower');
+    expect(res.rowCase).toBe('lower');
+  });
+
+  it('ignores look-alike letters: o o o c s u gives 0 votes -> undecided', () => {
+    const res = decideRowCase({
+      bareLetters: ['o', 'o', 'o', 'c', 's', 'u'],
+    });
+    expect(res.lowerVotes).toBe(0);
+    expect(res.upperVotes).toBe(0);
+    expect(res.voteCase).toBeNull();
+    expect(res.rowCase).toBe('undecided');
   });
 });

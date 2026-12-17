@@ -7,11 +7,13 @@
 import {
   classifyMark,
   composeAccent,
+  decideRowCase,
   findConnectedShapes,
   MARK_MIN_SHAPE_PIXELS,
   type ConnectedShape,
   type MarkBitmap,
   type MarkClassification,
+  type RowCaseDecision,
 } from './accent-reader-plan';
 import type { SheetGeometry } from './maker';
 import { UNASSIGNED_CHAR } from './maker-checks';
@@ -43,7 +45,12 @@ export interface AccentRowResult {
   groupedIndex: number;
   charsetIndex: number;
   applied: boolean;
-  rowCase: 'upper' | 'lower' | null;
+  rowCase: RowCaseDecision;
+  heightCase?: 'upper' | 'lower' | null;
+  voteCase?: 'upper' | 'lower' | null;
+  rowMedianBodyH?: number | null;
+  capMedianBodyH?: number | null;
+  lowMedianBodyH?: number | null;
   line: string;
   cells: AccentCellDetail[];
 }
@@ -275,6 +282,77 @@ function buildMarkBitmap(cell: AnalyzedCell): MarkBitmap {
   return { w: mw, h: mh, data };
 }
 
+function medianNum(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+function extractGroupedRowCells(
+  img: HTMLImageElement | ImageBitmap,
+  rowCanvas: HTMLCanvasElement,
+  geom: SheetGeometry,
+  gb: DetectedRowBand,
+  imgW: number,
+  imgH: number,
+  scaleX: number,
+  scaleY: number,
+): { analyzed: AnalyzedCell[]; rowH: number; makerCellCount: number } | null {
+  const constituent = geom.rows.filter((r) => r.y0 >= gb.y0 && r.y1 <= gb.y1);
+  const makerBand = constituent[constituent.length - 1];
+  if (!makerBand || makerBand.cells.length === 0) return null;
+  const makerCells = makerBand.cells;
+
+  const rowY0 = Math.max(0, Math.floor(gb.y0 * scaleY));
+  const rowY1 = Math.min(imgH, Math.ceil(gb.y1 * scaleY));
+  const rowH = Math.max(1, rowY1 - rowY0);
+
+  rowCanvas.width = imgW;
+  rowCanvas.height = rowH;
+  const rctx = rowCanvas.getContext('2d');
+  if (!rctx) throw new Error('2D canvas context unavailable for accent row extraction');
+  rctx.fillStyle = '#ffffff';
+  rctx.fillRect(0, 0, imgW, rowH);
+  rctx.drawImage(img as CanvasImageSource, 0, rowY0, imgW, rowH, 0, 0, imgW, rowH);
+
+  const rowRgba = rctx.getImageData(0, 0, imgW, rowH).data;
+  const rowGray = new Uint8Array(imgW * rowH);
+  for (let i = 0; i < imgW * rowH; i++) {
+    const p = i * 4;
+    rowGray[i] = Math.round(0.299 * rowRgba[p] + 0.587 * rowRgba[p + 1] + 0.114 * rowRgba[p + 2]);
+  }
+  const thresh = otsuThreshold(rowGray);
+
+  const gaps: number[] = [];
+  for (let k = 1; k < makerCells.length; k++) {
+    const gap = (makerCells[k][0] - makerCells[k - 1][1]) * scaleX;
+    if (gap > 0) gaps.push(gap);
+  }
+  gaps.sort((a, b) => a - b);
+  const edgePad = gaps.length > 0 ? gaps[gaps.length >> 1] * 0.5 : rowH * 0.35;
+
+  const analyzed: AnalyzedCell[] = [];
+  for (let k = 0; k < makerCells.length; k++) {
+    const [cx0, cx1] = makerCells[k];
+    const bx0 = cx0 * scaleX;
+    const bx1 = cx1 * scaleX;
+    const sliceX0 =
+      k > 0
+        ? Math.floor(((makerCells[k - 1][1] + cx0) / 2) * scaleX)
+        : Math.max(0, Math.floor(bx0 - edgePad));
+    const sliceX1 =
+      k < makerCells.length - 1
+        ? Math.ceil(((cx1 + makerCells[k + 1][0]) / 2) * scaleX)
+        : Math.min(imgW, Math.ceil(bx1 + edgePad));
+    analyzed.push(
+      analyzeCell(rowRgba, imgW, rowH, rowGray, thresh, sliceX0, Math.max(sliceX0 + 1, sliceX1), bx0, bx1),
+    );
+  }
+
+  return { analyzed, rowH, makerCellCount: makerCells.length };
+}
+
 /** Run the shadow accent pass over unnamed rows of a sheet. */
 export async function readAccentRows(
   img: HTMLImageElement | ImageBitmap,
@@ -290,9 +368,14 @@ export async function readAccentRows(
 
   // Characters already placed in known lines cannot be duplicated by accent rows.
   const usedChars = new Set<string>();
-  for (const row of classified) {
+  const knownCapRowIndices: number[] = [];
+  const knownLowRowIndices: number[] = [];
+  for (let g = 0; g < classified.length; g++) {
+    const row = classified[g];
     if (row.kind === 'known') {
       for (const ch of row.line) usedChars.add(ch);
+      if (/^[A-Z]+$/.test(row.line)) knownCapRowIndices.push(g);
+      else if (/^[a-z]+$/.test(row.line)) knownLowRowIndices.push(g);
     }
   }
 
@@ -302,6 +385,40 @@ export async function readAccentRows(
   // Pre-build a canvas for extracting full grouped row pixel strips once per candidate row.
   const rowCanvas = document.createElement('canvas');
   let loadedReader: Awaited<ReturnType<typeof loadSheetReader>>['reader'] | null = null;
+  let refHeightsComputed = false;
+  let capMedianBodyH: number | null = null;
+  let lowMedianBodyH: number | null = null;
+
+  const ensureReferenceHeights = () => {
+    if (refHeightsComputed) return;
+    refHeightsComputed = true;
+    if (knownCapRowIndices.length === 0 || knownLowRowIndices.length === 0) return;
+
+    const capHeights: number[] = [];
+    for (const g of knownCapRowIndices) {
+      const gb = grouped[g];
+      if (!gb) continue;
+      const extracted = extractGroupedRowCells(img, rowCanvas, geom, gb, imgW, imgH, scaleX, scaleY);
+      if (!extracted) continue;
+      for (const c of extracted.analyzed) {
+        if (c.body && c.body.h > 0) capHeights.push(c.body.h);
+      }
+    }
+
+    const lowHeights: number[] = [];
+    for (const g of knownLowRowIndices) {
+      const gb = grouped[g];
+      if (!gb) continue;
+      const extracted = extractGroupedRowCells(img, rowCanvas, geom, gb, imgW, imgH, scaleX, scaleY);
+      if (!extracted) continue;
+      for (const c of extracted.analyzed) {
+        if (c.body && c.body.h > 0) lowHeights.push(c.body.h);
+      }
+    }
+
+    capMedianBodyH = medianNum(capHeights);
+    lowMedianBodyH = medianNum(lowHeights);
+  };
 
   let charsetIndex = -1;
   for (let g = 0; g < classified.length; g++) {
@@ -313,65 +430,16 @@ export async function readAccentRows(
     const gb = grouped[g];
     if (!gb) continue;
 
-    // The maker's cells for this grouped row come from the bottom constituent band.
-    const constituent = geom.rows.filter((r) => r.y0 >= gb.y0 && r.y1 <= gb.y1);
-    const makerBand = constituent[constituent.length - 1];
-    if (!makerBand || makerBand.cells.length === 0) continue;
-    const makerCells = makerBand.cells;
-
-    const rowY0 = Math.max(0, Math.floor(gb.y0 * scaleY));
-    const rowY1 = Math.min(imgH, Math.ceil(gb.y1 * scaleY));
-    const rowH = Math.max(1, rowY1 - rowY0);
-
-    rowCanvas.width = imgW;
-    rowCanvas.height = rowH;
-    const rctx = rowCanvas.getContext('2d');
-    if (!rctx) throw new Error('2D canvas context unavailable for accent row extraction');
-    rctx.fillStyle = '#ffffff';
-    rctx.fillRect(0, 0, imgW, rowH);
-    rctx.drawImage(img as CanvasImageSource, 0, rowY0, imgW, rowH, 0, 0, imgW, rowH);
-
-    const rowRgba = rctx.getImageData(0, 0, imgW, rowH).data;
-    const rowGray = new Uint8Array(imgW * rowH);
-    for (let i = 0; i < imgW * rowH; i++) {
-      const p = i * 4;
-      rowGray[i] = Math.round(0.299 * rowRgba[p] + 0.587 * rowRgba[p + 1] + 0.114 * rowRgba[p + 2]);
-    }
-    const thresh = otsuThreshold(rowGray);
-
-    // Compute Voronoi horizontal slice bounds between adjacent maker cells so
-    // wide marks above narrow stems (e.g. ï, Î) are never clipped.
-    const gaps: number[] = [];
-    for (let k = 1; k < makerCells.length; k++) {
-      const gap = (makerCells[k][0] - makerCells[k - 1][1]) * scaleX;
-      if (gap > 0) gaps.push(gap);
-    }
-    gaps.sort((a, b) => a - b);
-    const edgePad = gaps.length > 0 ? gaps[gaps.length >> 1] * 0.5 : rowH * 0.35;
-
-    const analyzed: AnalyzedCell[] = [];
-    for (let k = 0; k < makerCells.length; k++) {
-      const [cx0, cx1] = makerCells[k];
-      const bx0 = cx0 * scaleX;
-      const bx1 = cx1 * scaleX;
-      const sliceX0 =
-        k > 0
-          ? Math.floor(((makerCells[k - 1][1] + cx0) / 2) * scaleX)
-          : Math.max(0, Math.floor(bx0 - edgePad));
-      const sliceX1 =
-        k < makerCells.length - 1
-          ? Math.ceil(((cx1 + makerCells[k + 1][0]) / 2) * scaleX)
-          : Math.min(imgW, Math.ceil(bx1 + edgePad));
-      analyzed.push(
-        analyzeCell(rowRgba, imgW, rowH, rowGray, thresh, sliceX0, Math.max(sliceX0 + 1, sliceX1), bx0, bx1),
-      );
-    }
+    const extracted = extractGroupedRowCells(img, rowCanvas, geom, gb, imgW, imgH, scaleX, scaleY);
+    if (!extracted) continue;
+    const { analyzed, rowH, makerCellCount } = extracted;
 
     const withAboveMarkCount = analyzed.filter((c) => c.aboveMarks.length > 0).length;
-    if (withAboveMarkCount < makerCells.length * MIN_CELLS_WITH_MARK_FRAC) {
+    if (withAboveMarkCount < makerCellCount * MIN_CELLS_WITH_MARK_FRAC) {
       continue;
     }
 
+    ensureReferenceHeights();
     if (!loadedReader) {
       loadedReader = (await loadSheetReader()).reader;
     }
@@ -384,11 +452,14 @@ export async function readAccentRows(
       mark: MarkClassification | 'none';
     }> = [];
 
-    let upperVotes = 0;
-    let lowerVotes = 0;
+    const acceptedBareLetters: string[] = [];
+    const rowBodyHeights: number[] = [];
     let maxBodyH = 0;
     for (const c of analyzed) {
-      if (c.body && c.body.h > maxBodyH) maxBodyH = c.body.h;
+      if (c.body && c.body.h > 0) {
+        rowBodyHeights.push(c.body.h);
+        if (c.body.h > maxBodyH) maxBodyH = c.body.h;
+      }
     }
 
     for (const c of analyzed) {
@@ -400,9 +471,8 @@ export async function readAccentRows(
         const mark = classifyMark(buildMarkBitmap(c));
         rawReadings.push({ rawText, score: reading.score, hasAboveMark: true, mark });
 
-        if (reading.score >= BARE_MIN_SCORE && rawText.length === 1) {
-          if (/^[A-Z]$/.test(rawText)) upperVotes++;
-          else if (/^[a-z]$/.test(rawText)) lowerVotes++;
+        if (reading.score >= BARE_MIN_SCORE && rawText.length === 1 && /^[A-Za-z]$/.test(rawText)) {
+          acceptedBareLetters.push(rawText);
         }
       } else {
         const strip = makeStripCanvas(c.rgba, c.sliceW, c.cellH, rowH);
@@ -412,68 +482,90 @@ export async function readAccentRows(
       }
     }
 
-    // Rule 8: decide the row's case by the majority of its bare letters.
-    const rowCase: 'upper' | 'lower' | null =
-      upperVotes === 0 && lowerVotes === 0 ? null : lowerVotes > upperVotes ? 'lower' : 'upper';
+    // Rule 8 (Prompt 7 Part B): decide the row's case from height + distinct-letter vote.
+    const rowMedianBodyH = medianNum(rowBodyHeights);
+    const caseDecision = decideRowCase({
+      bareLetters: acceptedBareLetters,
+      rowMedianBodyH,
+      capMedianBodyH,
+      lowMedianBodyH,
+    });
+    const rowCase = caseDecision.rowCase;
 
-    // Rules 4, 5, 6, 7: build per-cell characters.
+    // Rules 4, 5, 6, 7: build per-cell characters (all □ if rowCase is undecided).
     const cellDetails: AccentCellDetail[] = [];
     const chars: string[] = [];
 
-    for (let k = 0; k < analyzed.length; k++) {
-      const c = analyzed[k];
-      const r = rawReadings[k];
-
-      if (r.hasAboveMark) {
-        let bare = '';
-        const bodyH = c.body?.h ?? 0;
-        if (
-          r.score >= BARE_MIN_SCORE &&
-          rowCase === 'lower' &&
-          DOTLESS_I_LOOKALIKES.has(r.rawText) &&
-          maxBodyH > 0 &&
-          bodyH < maxBodyH * DOTLESS_I_MAX_BODY_FRAC
-        ) {
-          bare = 'i';
-        } else if (r.score >= BARE_MIN_SCORE && /^[A-Za-z]$/.test(r.rawText)) {
-          bare = rowCase === 'lower' ? r.rawText.toLowerCase() : rowCase === 'upper' ? r.rawText.toUpperCase() : r.rawText;
-        }
-
-        const composed = bare && r.mark !== 'unknown' && r.mark !== 'none' ? composeAccent(bare, r.mark) : null;
-        const ch = composed ?? UNASSIGNED_CHAR;
-        chars.push(ch);
+    if (rowCase === 'undecided') {
+      for (let k = 0; k < analyzed.length; k++) {
+        const r = rawReadings[k];
+        chars.push(UNASSIGNED_CHAR);
         cellDetails.push({
-          bare,
+          bare: '',
           rawBare: r.rawText,
           bareScore: Number(r.score.toFixed(3)),
           mark: r.mark,
-          char: ch,
-          hasAboveMark: true,
-          usedWholeCell: false,
+          char: UNASSIGNED_CHAR,
+          hasAboveMark: r.hasAboveMark,
+          usedWholeCell: !r.hasAboveMark,
         });
-      } else {
-        let ch = UNASSIGNED_CHAR;
-        if (r.score >= WHOLE_CELL_MIN_SCORE && isAccentedLatinChar(r.rawText)) {
-          let candidate = r.rawText;
-          if (rowCase === 'lower') {
-            const low = candidate.toLowerCase();
-            if (isAccentedLatinChar(low)) candidate = low;
-          } else if (rowCase === 'upper') {
-            const up = candidate.toUpperCase();
-            if (isAccentedLatinChar(up)) candidate = up;
+      }
+    } else {
+      for (let k = 0; k < analyzed.length; k++) {
+        const c = analyzed[k];
+        const r = rawReadings[k];
+
+        if (r.hasAboveMark) {
+          let bare = '';
+          const bodyH = c.body?.h ?? 0;
+          if (
+            r.score >= BARE_MIN_SCORE &&
+            rowCase === 'lower' &&
+            DOTLESS_I_LOOKALIKES.has(r.rawText) &&
+            maxBodyH > 0 &&
+            bodyH < maxBodyH * DOTLESS_I_MAX_BODY_FRAC
+          ) {
+            bare = 'i';
+          } else if (r.score >= BARE_MIN_SCORE && /^[A-Za-z]$/.test(r.rawText)) {
+            bare = rowCase === 'lower' ? r.rawText.toLowerCase() : r.rawText.toUpperCase();
           }
-          ch = candidate;
+
+          const composed = bare && r.mark !== 'unknown' && r.mark !== 'none' ? composeAccent(bare, r.mark) : null;
+          const ch = composed ?? UNASSIGNED_CHAR;
+          chars.push(ch);
+          cellDetails.push({
+            bare,
+            rawBare: r.rawText,
+            bareScore: Number(r.score.toFixed(3)),
+            mark: r.mark,
+            char: ch,
+            hasAboveMark: true,
+            usedWholeCell: false,
+          });
+        } else {
+          let ch = UNASSIGNED_CHAR;
+          if (r.score >= WHOLE_CELL_MIN_SCORE && isAccentedLatinChar(r.rawText)) {
+            let candidate = r.rawText;
+            if (rowCase === 'lower') {
+              const low = candidate.toLowerCase();
+              if (isAccentedLatinChar(low)) candidate = low;
+            } else {
+              const up = candidate.toUpperCase();
+              if (isAccentedLatinChar(up)) candidate = up;
+            }
+            ch = candidate;
+          }
+          chars.push(ch);
+          cellDetails.push({
+            bare: ch === UNASSIGNED_CHAR ? '' : ch,
+            rawBare: r.rawText,
+            bareScore: Number(r.score.toFixed(3)),
+            mark: 'none',
+            char: ch,
+            hasAboveMark: false,
+            usedWholeCell: true,
+          });
         }
-        chars.push(ch);
-        cellDetails.push({
-          bare: ch === UNASSIGNED_CHAR ? '' : ch,
-          rawBare: r.rawText,
-          bareScore: Number(r.score.toFixed(3)),
-          mark: 'none',
-          char: ch,
-          hasAboveMark: false,
-          usedWholeCell: true,
-        });
       }
     }
 
@@ -506,6 +598,11 @@ export async function readAccentRows(
       charsetIndex,
       applied: true,
       rowCase,
+      heightCase: caseDecision.heightCase,
+      voteCase: caseDecision.voteCase,
+      rowMedianBodyH,
+      capMedianBodyH,
+      lowMedianBodyH,
       line,
       cells: cellDetails,
     });

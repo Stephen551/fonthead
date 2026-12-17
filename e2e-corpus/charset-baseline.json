@@ -56,6 +56,72 @@
       "alert": "Replace each □ with the character shown in that cell."
     },
     {
+      "name": "corpus/accents-test-light-segoe-x",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-test-light-segoe-y",
+      "outcome": "WRONG_SILENT",
+      "rank": 4,
+      "correct": 0,
+      "blank": 0,
+      "wrong": 54,
+      "makerRows": 7,
+      "truthRows": 4,
+      "alert": ""
+    },
+    {
+      "name": "corpus/accents-test-rounded-comic-x",
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
+      "correct": 0,
+      "blank": 0,
+      "wrong": 116,
+      "makerRows": 10,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-test-rounded-comic-y",
+      "outcome": "WRONG_SILENT",
+      "rank": 4,
+      "correct": 0,
+      "blank": 0,
+      "wrong": 54,
+      "makerRows": 7,
+      "truthRows": 4,
+      "alert": ""
+    },
+    {
+      "name": "corpus/accents-test-serif-italic-times-x",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-test-serif-italic-times-y",
+      "outcome": "WRONG_SILENT",
+      "rank": 4,
+      "correct": 0,
+      "blank": 0,
+      "wrong": 54,
+      "makerRows": 7,
+      "truthRows": 4,
+      "alert": ""
+    },
+    {
       "name": "corpus/blackletter-oldenglish",
       "outcome": "EXACT",
       "rank": 1,
@@ -310,15 +376,15 @@
     }
   ],
   "totals": {
-    "sheets": 28,
+    "sheets": 34,
     "outcomes": {
       "EXACT": 22,
-      "BLANKS": 4,
-      "WRONG_FLAGGED": 2,
-      "WRONG_SILENT": 0
+      "BLANKS": 6,
+      "WRONG_FLAGGED": 3,
+      "WRONG_SILENT": 3
     },
-    "correct": 1932,
-    "blank": 271,
-    "wrong": 203
+    "correct": 2056,
+    "blank": 379,
+    "wrong": 481
   }
 }
