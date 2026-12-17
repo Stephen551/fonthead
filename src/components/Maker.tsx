@@ -51,8 +51,11 @@ import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
-import { classifyRows, evaluateGuessTrust, groupMarkBands, mergePlanWithGuess } from '../lib/sheet-reader-plan';
+import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, mergePlanWithGuess } from '../lib/sheet-reader-plan';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
+
+const GUESS_CONTRADICTED_ALERT =
+  'This sheet does not look like the rows Fonthead guessed. Check the list against your sheet, then build.';
 
 type Phase = 'idle' | 'working' | 'done' | 'error';
 type StageState = 'queued' | 'active' | 'done';
@@ -242,6 +245,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   // the source sheet + detected geometry, drawn back so the user can confirm the cut
   const [sheet, setSheet] = useState<{ url: string; w: number; h: number; rawW: number; rawH: number; geom: SheetGeometry; signals: SheetSignals | null } | null>(null);
   const [sheetUsedReader, setSheetUsedReader] = useState(false);
+  const [guessContradictionAlert, setGuessContradictionAlert] = useState('');
   const sheetUsedReaderRef = useRef(false);
   const updateSheetUsedReader = (used: boolean) => {
     sheetUsedReaderRef.current = used;
@@ -463,6 +467,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     setStageIdx(-1);
     setError('');
     setWarning('');
+    setGuessContradictionAlert('');
     setDetectedRows(null);
     setPreviewFam('');
     setPublishedId(null);
@@ -925,6 +930,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     if (buildBusyRef.current) return;
     track('sample_try');
     updateSheetUsedReader(false);
+    setGuessContradictionAlert('');
     setMappingNotice('');
     variationImgsRef.current = [null, null];
     setVariationNames([null, null]);
@@ -959,6 +965,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   // the loaded sheet with it. This is the only path that applies a suggestion.
   function applySuggestedCharset(lines: string[], label: string) {
     if (buildBusyRef.current) return;
+    setGuessContradictionAlert('');
     setCharsetText(lines.join('\n'));
     setMappingNotice(`Charset set to ${label}. Check the letters against the sheet before publishing.`);
     setMappingConfirmed(false);
@@ -980,6 +987,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const onFile = async (file: File | undefined, source: 'file' | 'camera' = 'file') => {
     if (!file) return;
     updateSheetUsedReader(false);
+    setGuessContradictionAlert('');
     setMappingConfirmed(false);
     setKnownSample(false);
     setFontChecks(null);
@@ -1021,6 +1029,9 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       let charLines = useArmed ? armed! : guessDetail.lines;
       let readerUsed = false;
       let readerPaintedOutCount = 0;
+      let guessGuardFired = false;
+      const useVariationUpload = !isColor && naturalVariationRef.current && variationImgsRef.current.some(Boolean);
+      const useSupplementUpload = !isColor && !!supplementImgRef.current;
       let shadowPayload: Record<string, unknown> | null = null;
       let shadowAccentInput: {
         grouped: ReturnType<typeof groupMarkBands>;
@@ -1068,6 +1079,16 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             const merged = mergePlanWithGuess(classified, grouped.length, geom.rows.length, guessDetail.lines);
             const combinedCharset = merged.use === 'reader' ? merged.lines : guessDetail.lines;
 
+            const contradiction =
+              merged.use !== 'reader' && !useVariationUpload && !useSupplementUpload
+                ? guessContradicted({
+                    detectedRowCount: geom.rows.length,
+                    groupedRows: grouped,
+                    readings,
+                    guessLines: guessDetail.lines,
+                  })
+                : null;
+
             const payload = shadowOn
               ? {
                   trusted: trust.trusted,
@@ -1086,13 +1107,14 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                   scores: readings.map((r) => r.score),
                   detectedRowCount: geom.rows.length,
                   groupedRowCount: grouped.length,
+                  guessGuard: contradiction,
                   loadMs,
                   readMs,
                 }
               : null;
             if (shadowOn) shadowAccentInput = { grouped, classified };
 
-            if (merged.use !== 'reader') return { payload, applied: null };
+            if (merged.use !== 'reader') return { payload, applied: null, contradiction };
 
             if (merged.wordsRows.length > 0) {
               const wordsBandCount = merged.wordsRows.reduce((sum, wi) => {
@@ -1103,7 +1125,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
               const painted = await paintOutWordsRows(img, grouped, merged.wordsRows, geom.h, file.name);
               const newGeom = detectGeometry(painted.image, false);
               if (newGeom.rows.length !== geom.rows.length - wordsBandCount) {
-                return { payload, applied: null };
+                return { payload, applied: null, contradiction: null };
               }
               return {
                 payload,
@@ -1115,6 +1137,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                   lines: merged.lines,
                   paintedOutCount: merged.wordsRows.length,
                 },
+                contradiction: null,
               };
             }
 
@@ -1128,6 +1151,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                 lines: merged.lines,
                 paintedOutCount: 0,
               },
+              contradiction: null,
             };
           })(), 45_000);
 
@@ -1141,6 +1165,9 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             readerUsed = true;
             readerPaintedOutCount = outcome.applied.paintedOutCount;
             track('reader_applied');
+          } else if (outcome.contradiction?.contradicted) {
+            guessGuardFired = true;
+            setGuessContradictionAlert(GUESS_CONTRADICTED_ALERT);
           }
         } catch (err) {
           if (shadowOn) {
@@ -1248,12 +1275,11 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       // misaligned font. A single-sheet mono build may proceed with □ cells
       // left out when blankBuildPlan allows it.
       const detectedForUpload = sheetRowCount(activeGeom.rows.map(r => [r.y0, r.y1]), charLines);
-      const useVariationUpload = !isColor && naturalVariationRef.current && variationImgsRef.current.some(Boolean);
-      const useSupplementUpload = !isColor && !!supplementImgRef.current;
       const uploadBlankPlan = !isColor && !useVariationUpload && !useSupplementUpload && readerUsed
         ? blankBuildPlan(charLines, detectedForUpload)
         : { allowed: false, named: 0, blank: 0 };
       const shouldHold =
+        guessGuardFired ||
         (mappingProblems(charLines).length > 0 && !uploadBlankPlan.allowed) ||
         (!isColor && charLines === armed && !!suggestCharsetLayout(activeCellsPerRow, charLines));
       if (shouldHold) {
@@ -1667,6 +1693,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             aria-label="Charset, one row of characters per line"
             onChange={(e) => {
               setCharsetText(e.target.value);
+              setGuessContradictionAlert('');
               setMappingConfirmed(false);
               setKnownSample(false);
             }}
@@ -1695,7 +1722,11 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
               })}
             </details>
           )}
-          {sheet && mappingErrors.length > 0 && <p role="alert" className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--signal)' }}>{mappingErrors.join(' ')}</p>}
+          {sheet && (mappingErrors.length > 0 || guessContradictionAlert) && (
+            <p role="alert" className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--signal)' }}>
+              {mappingErrors.length > 0 ? mappingErrors.join(' ') : guessContradictionAlert}
+            </p>
+          )}
           {sheet && (
             <button
               className="fh-btn fh-btn--ghost"
