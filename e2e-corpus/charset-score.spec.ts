@@ -35,6 +35,22 @@ function isFreshTestSheet(name: string): boolean {
   return name.startsWith('corpus/accents-test-');
 }
 
+// Private sheets that belong to the symbols test set, one scoreboard name per
+// line. The list lives in the ignored private folder, so no name is committed.
+const PRIVATE_SYMBOLS_TEST_LIST = join(PRIVATE_DIR, 'symbols-test.local.txt');
+const PRIVATE_SYMBOLS_TEST = new Set(
+  existsSync(PRIVATE_SYMBOLS_TEST_LIST)
+    ? readFileSync(PRIVATE_SYMBOLS_TEST_LIST, 'utf8').split(/\r?\n/).filter(Boolean)
+    : [],
+);
+
+type SymbolSet = 'tuning' | 'test' | 'other';
+
+function symbolSetOf(name: string): SymbolSet {
+  if (name.startsWith('corpus/symbols-test-') || PRIVATE_SYMBOLS_TEST.has(name)) return 'test';
+  return name.startsWith('corpus/symbols-') ? 'tuning' : 'other';
+}
+
 type Outcome = 'EXACT' | 'BLANKS' | 'WRONG_FLAGGED' | 'WRONG_SILENT';
 
 const OUTCOME_RANK: Record<Outcome, number> = {
@@ -384,6 +400,7 @@ interface ReaderShadowPayload {
   wordsRows?: number[];
   combinedCharset?: string[];
   combinedMappingProblems?: string[];
+  symbolCharset?: string[];
   accentCharset?: string[];
   combinedAccentCharset?: string[];
   combinedAccentMappingProblems?: string[];
@@ -414,6 +431,10 @@ interface ShadowSheetEntry {
   accentsWithPass: AccentCellCounts;
   wrongAccentCells: WrongAccentCell[];
   accentRows: AccentRowShadow[];
+  symbolsWithout: AccentCellCounts;
+  symbolsWith: AccentCellCounts;
+  wrongSymbolCells: WrongSymbolCell[];
+  scores: number[];
   kinds: Array<'known' | 'words' | 'unnamed'>;
   texts: string[];
   detectedRowCount: number;
@@ -502,6 +523,85 @@ function collectWrongAccentCells(
     }
   }
   return out;
+}
+
+interface WrongSymbolCell {
+  sheet: string;
+  row: number;
+  col: number;
+  expected: string;
+  given: string;
+  /** Wrong in the charset without the symbol rule too, so not caused by it. */
+  wrongWithout: boolean;
+}
+
+/** Score the truth rows made only of punctuation and symbols, cell by cell. */
+function scoreSymbolRows(
+  name: string,
+  withoutRule: string[],
+  withRule: string[],
+  truthCharRows: string[],
+): { without: AccentCellCounts; with: AccentCellCounts; wrong: WrongSymbolCell[] } {
+  const rows = truthCharRows.flatMap((line, r) => (/[\p{L}\p{N}]/u.test(line) ? [] : [r]));
+  const without: AccentCellCounts = { rows: rows.length, correct: 0, blank: 0, wrong: 0 };
+  const withCounts: AccentCellCounts = { rows: rows.length, correct: 0, blank: 0, wrong: 0 };
+  const wrong: WrongSymbolCell[] = [];
+  const verdict = (given: string | undefined, expected: string | undefined) =>
+    given === expected ? 'correct' : given === UNASSIGNED_CHAR && expected !== undefined ? 'blank' : 'wrong';
+
+  for (const r of rows) {
+    const truth = Array.from(truthCharRows[r]);
+    const cellsOf = (lines: string[]) => {
+      if (lines.length === truthCharRows.length) return Array.from(lines[r]);
+      return truth.map(() => `<row-mismatch:${lines.length}vs${truthCharRows.length}>`);
+    };
+    const before = cellsOf(withoutRule);
+    const after = cellsOf(withRule);
+    for (let i = 0; i < Math.max(truth.length, before.length, after.length); i++) {
+      const b = i < Math.max(truth.length, before.length) ? verdict(before[i], truth[i]) : null;
+      const a = i < Math.max(truth.length, after.length) ? verdict(after[i], truth[i]) : null;
+      if (b) without[b]++;
+      if (a) withCounts[a]++;
+      if (a === 'wrong') {
+        wrong.push({
+          sheet: name,
+          row: r + 1,
+          col: i + 1,
+          expected: truth[i] ?? '<none>',
+          given: after[i] ?? '<missing>',
+          wrongWithout: b === 'wrong',
+        });
+      }
+    }
+  }
+  return { without, with: withCounts, wrong };
+}
+
+function formatSymbolReport(entries: ShadowSheetEntry[]): string[] {
+  const lines: string[] = ['', 'SYMBOLS (right/blank/wrong, without -> with the symbol row rule)'];
+  for (const set of ['tuning', 'test', 'other'] as const) {
+    const list = entries.filter((e) => symbolSetOf(e.name) === set && e.symbolsWith.rows > 0);
+    if (list.length === 0) continue;
+    const before = sumAccentCounts(list.map((e) => e.symbolsWithout));
+    const after = sumAccentCounts(list.map((e) => e.symbolsWith));
+    lines.push(
+      `${set.toUpperCase()} (${list.length} sheets, ${after.rows} symbol rows): ` +
+        `${formatAccentBrief(before)} -> ${formatAccentBrief(after)}`,
+    );
+    for (const e of list) {
+      lines.push(`  ${e.name}: ${formatAccentBrief(e.symbolsWithout)} -> ${formatAccentBrief(e.symbolsWith)}`);
+    }
+    const wrong = list.flatMap((e) => e.wrongSymbolCells);
+    lines.push(`WRONG SYMBOL CELLS — ${set.toUpperCase()} (${wrong.length}):`);
+    if (wrong.length === 0) lines.push('  (none)');
+    for (const w of wrong) {
+      lines.push(
+        `  ${w.sheet} row=${w.row} col=${w.col} expected=${w.expected} got=${w.given}` +
+          (w.wrongWithout ? ' (also wrong without the rule)' : ''),
+      );
+    }
+  }
+  return lines;
 }
 
 function sumAccentCounts(counts: AccentCellCounts[]): AccentCellCounts {
@@ -647,6 +747,8 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
     }
   }
 
+  lines.push(...formatSymbolReport(entries));
+
   return lines.join('\n');
 }
 
@@ -658,6 +760,8 @@ const allEntries = [...committedEntries, ...privateEntries].filter((e) => {
   if (activeFilters.has('tuning') && isTuningSheet(e.name)) return true;
   if (activeFilters.has('regression') && isRegressionSheet(e.name, e.isPrivate)) return true;
   if (activeFilters.has('fresh-test') && isFreshTestSheet(e.name)) return true;
+  if (activeFilters.has('symbols-tuning') && symbolSetOf(e.name) === 'tuning') return true;
+  if (activeFilters.has('symbols-test') && symbolSetOf(e.name) === 'test') return true;
   return false;
 });
 
@@ -758,6 +862,13 @@ test.describe.serial('charset naming scoreboard', () => {
               ? collectWrongAccentCells(entry.name, 'test', combinedAccentRows, truthCharRows, accentRows)
               : [];
 
+        const symbols = scoreSymbolRows(
+          entry.name,
+          combinedRows,
+          shadow?.symbolCharset ?? combinedRows,
+          truthCharRows,
+        );
+
         shadowEntries.push({
           name: entry.name,
           isPrivate: entry.isPrivate,
@@ -773,6 +884,10 @@ test.describe.serial('charset naming scoreboard', () => {
           accentsWithPass,
           wrongAccentCells,
           accentRows,
+          symbolsWithout: symbols.without,
+          symbolsWith: symbols.with,
+          wrongSymbolCells: symbols.wrong,
+          scores: shadow?.scores ?? [],
           kinds: shadow?.kinds ?? [],
           texts: shadow?.texts ?? [],
           detectedRowCount: shadow?.detectedRowCount ?? 0,

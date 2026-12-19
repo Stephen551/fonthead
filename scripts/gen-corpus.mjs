@@ -55,6 +55,24 @@ const LOGO_FACES = {
 };
 const LOGO_TRUTH = ['~', '~', ...ROWS];
 
+// Symbol tuning sheets: the five standard letter and digit rows, then two symbol
+// rows in an order no known row uses.
+const SYMBOL_ROWS = [...ROWS.slice(0, 5), '.,:;!?\'"()[]{}', '@#$%^&*+-=_/\\|<>'];
+const SYMBOL_FACES = {
+  'symbols-serif-georgia': FACES['serif-georgia'],
+  'symbols-hand-segoeprint': FACES['hand-segoeprint'],
+  'symbols-mono-consolas': FACES['mono-consolas'],
+};
+
+// Fresh symbol test set: three faces not used for tuning, the same 30 symbols in
+// another order, split 12 and 18. Committed before it was scored (ADR 0097).
+const SYMBOL_TEST_ROWS = [...ROWS.slice(0, 5), '&{?/;]*"<=@,', "$|)-.}^!_>(#'+\\:[%"];
+const SYMBOL_TEST_FACES = {
+  'symbols-test-light-segoe': FACES['light-segoe'],
+  'symbols-test-rounded-comic': FACES['rounded-comic'],
+  'symbols-test-serif-italic-times': FACES['serif-italic-times'],
+};
+
 // Accented tuning sheets: the five standard letter and digit rows followed by
 // four accented Latin rows, spanning serif, script, hand, and mono faces.
 const ACCENT_EXTRA_ROWS = [
@@ -88,6 +106,11 @@ const ACCENT_TEST_FACES = {
   'light-segoe': FACES['light-segoe'],
 };
 
+const SYMBOL_SHEETS = Object.fromEntries([
+  ...Object.entries(SYMBOL_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_ROWS }]),
+  ...Object.entries(SYMBOL_TEST_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_TEST_ROWS }]),
+]);
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 100, height: 100 } });
 await page.setContent('<body></body>');
@@ -102,6 +125,7 @@ const results = await page.evaluate(
     logoFaces,
     logoTitle,
     logoCaption,
+    symbolSheets,
     accentFaces,
     accentRows,
     accentTestFaces,
@@ -251,6 +275,14 @@ const results = await page.evaluate(
       }
       madeLogo[name] = renderLogoSheet(spec, logoTitle, logoCaption);
     }
+    const madeSymbols = {};
+    for (const [name, { spec, truth }] of Object.entries(symbolSheets)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeSymbols[name] = { b64: renderSheet(spec, null, truth), truth };
+    }
     const madeAccents = {};
     for (const [name, spec] of Object.entries(accentFaces)) {
       if (!hasFace(spec.family)) {
@@ -274,7 +306,7 @@ const results = await page.evaluate(
         truth: accentTestLayoutY,
       };
     }
-    return { made, madeTitled, madeLogo, madeAccents, madeAccentTests, skipped };
+    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, skipped };
   },
   {
     faces: FACES,
@@ -285,6 +317,7 @@ const results = await page.evaluate(
     logoFaces: LOGO_FACES,
     logoTitle: LOGO_TITLE,
     logoCaption: LOGO_CAPTION,
+    symbolSheets: SYMBOL_SHEETS,
     accentFaces: ACCENT_FACES,
     accentRows: ACCENT_ROWS,
     accentTestFaces: ACCENT_TEST_FACES,
@@ -297,7 +330,8 @@ const titledOnly = process.argv.includes('--titled-only');
 const accentsOnly = process.argv.includes('--accents-only');
 const accentsTestOnly = process.argv.includes('--accents-test-only');
 const logoTitleOnly = process.argv.includes('--logo-title-only');
-const anySubset = titledOnly || logoTitleOnly || accentsOnly || accentsTestOnly;
+const symbolsOnly = process.argv.includes('--symbols-only');
+const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly;
 const written = [];
 if (!anySubset) {
   for (const [name, b64] of Object.entries(results.made)) {
@@ -316,6 +350,13 @@ if (!anySubset || logoTitleOnly) {
   for (const [name, b64] of Object.entries(results.madeLogo)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
     writeFileSync(`${OUT}/${name}.txt`, LOGO_TRUTH.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+if (!anySubset || symbolsOnly) {
+  for (const [name, entry] of Object.entries(results.madeSymbols)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(entry.b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, entry.truth.join('\n') + '\n', 'utf8');
     written.push(name);
   }
 }

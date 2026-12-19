@@ -22,6 +22,10 @@ export const GUESS_GUARD_MIN_DISAGREE_RATIO = 0.5;
 // a letter row's cells (ADR 0097). Do not tune.
 export const TITLE_MAX_CELL_RATIO = 0.5;
 
+// Lowest mean reading score for naming a symbol row character by character
+// (ADR 0097). Shadow only. Change it from the symbols tuning set alone.
+export const SYMBOL_ROW_MIN_SCORE = 0.75;
+
 export interface DetectedRowBand {
   y0: number;
   y1: number;
@@ -314,6 +318,24 @@ export function markTitleBlock(
   }
 
   return { classified: outClassified, groupedRows: outRows };
+}
+
+/** Whether a row may be named by nameSymbolRow: unnamed, read confidently, and
+ *  not a row groupMarkBands joined a mark band onto. Shadow only. */
+export function symbolRowQualifies(row: ClassifiedRow, grouped: GroupedRow, score: number): boolean {
+  return row.kind === 'unnamed' && grouped.bands.length === 1 && score >= SYMBOL_ROW_MIN_SCORE;
+}
+
+/** Name a symbol row from its own reading, in whatever order it was drawn. A
+ *  character is kept only if it is an ASCII mark that appears once in the row
+ *  and nowhere else on the sheet; every other cell stays blank. Shadow only. */
+export function nameSymbolRow(text: string, cells: number, used: ReadonlySet<string>): string {
+  const chars = Array.from(normalizeReadText(text));
+  if (chars.length !== cells) return UNASSIGNED_CHAR.repeat(Math.max(cells, 1));
+  // A repeat means at least one copy was misread, and the reading cannot say which.
+  const keep = (ch: string) =>
+    /^[!-/:-@[-`{-~]$/.test(ch) && !used.has(ch) && chars.indexOf(ch) === chars.lastIndexOf(ch);
+  return chars.map((ch) => (keep(ch) ? ch : UNASSIGNED_CHAR)).join('');
 }
 
 export type MergedReaderPlan =

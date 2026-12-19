@@ -298,6 +298,72 @@
       "alert": ""
     },
     {
+      "name": "corpus/symbols-hand-segoeprint",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-mono-consolas",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-serif-georgia",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-test-light-segoe",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-test-rounded-comic",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-test-serif-italic-times",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
       "name": "corpus/titled-georgia",
       "outcome": "EXACT",
       "rank": 1,
@@ -398,15 +464,15 @@
     }
   ],
   "totals": {
-    "sheets": 36,
+    "sheets": 42,
     "outcomes": {
       "EXACT": 24,
-      "BLANKS": 6,
+      "BLANKS": 12,
       "WRONG_FLAGGED": 6,
       "WRONG_SILENT": 0
     },
-    "correct": 2202,
-    "blank": 379,
+    "correct": 2574,
+    "blank": 559,
     "wrong": 481
   }
 }

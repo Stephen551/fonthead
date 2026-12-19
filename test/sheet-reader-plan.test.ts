@@ -4,7 +4,13 @@ import { DEFAULT_CHAR_LINES, guessCharsetDetail, guessCharsetFromRows } from '..
 import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
 import { classifyRows, groupMarkBands, mergePlanWithGuess } from '../src/lib/sheet-reader-plan';
 import { guessContradicted } from '../src/lib/sheet-reader-plan';
-import { markTitleBlock, withMemberBands } from '../src/lib/sheet-reader-plan';
+import {
+  markTitleBlock,
+  nameSymbolRow,
+  SYMBOL_ROW_MIN_SCORE,
+  symbolRowQualifies,
+  withMemberBands,
+} from '../src/lib/sheet-reader-plan';
 import type { ClassifiedRow, DetectedRowBand } from '../src/lib/sheet-reader-plan';
 
 const blanks = (n: number) => UNASSIGNED_CHAR.repeat(n);
@@ -498,5 +504,49 @@ describe('markTitleBlock', () => {
     expect(res.classified).toEqual([{ kind: 'words' }, ...standardFive]);
     expect(res.groupedRows.map(({ y0, y1, cells }) => ({ y0, y1, cells }))).toEqual(detected);
     expect(res.groupedRows.map((r) => r.readingIndex)).toEqual([null, 0, 1, 2, 3, 4]);
+  });
+});
+
+describe('nameSymbolRow', () => {
+  const none = new Set<string>();
+  const SIXTEEN = '@#$%^&*+-=_/\\|<>';
+
+  it('S1: blanks both copies of a repeated mark and keeps the rest', () => {
+    expect(nameSymbolRow('.,:;!?,"()[]{}', 14, none)).toBe('.□:;!?□"()[]{}');
+  });
+
+  it('S2: returns a correctly read 16-symbol row whole, ignoring spaces', () => {
+    expect(nameSymbolRow(SIXTEEN, 16, none)).toBe(SIXTEEN);
+    expect(nameSymbolRow(Array.from(SIXTEEN).join(' '), 16, none)).toBe(SIXTEEN);
+  });
+
+  it('S3: blanks a letter read in place of a symbol', () => {
+    expect(nameSymbolRow(SIXTEEN.replace('|', 'l'), 16, none)).toBe(SIXTEEN.replace('|', '□'));
+  });
+
+  it('S4: blanks the whole row when the reading length is not the cell count', () => {
+    expect(nameSymbolRow(SIXTEEN.slice(0, 15), 16, none)).toBe(blanks(16));
+  });
+
+  it('S5: blanks a symbol already used on the sheet', () => {
+    expect(nameSymbolRow(SIXTEEN, 16, new Set(['&']))).toBe(SIXTEEN.replace('&', '□'));
+  });
+
+  it('S6: turns curly quotes into straight ones before naming', () => {
+    expect(nameSymbolRow('.\u2019\u201D!', 4, none)).toBe('.\'"!');
+  });
+});
+
+describe('symbolRowQualifies', () => {
+  const band: DetectedRowBand = { y0: 0, y1: 100, cells: 14 };
+  const [single] = withMemberBands([band], [band]);
+  const [joined] = withMemberBands([{ ...band, y0: -30 }], [{ y0: -30, y1: -10, cells: 14 }, band]);
+  const unnamed: ClassifiedRow = { kind: 'unnamed', line: blanks(14) };
+
+  it('takes only an unnamed, confidently read row with no joined mark band', () => {
+    expect(symbolRowQualifies(unnamed, single, SYMBOL_ROW_MIN_SCORE)).toBe(true);
+    expect(symbolRowQualifies(unnamed, single, SYMBOL_ROW_MIN_SCORE - 0.01)).toBe(false);
+    expect(symbolRowQualifies(unnamed, joined, 1)).toBe(false);
+    expect(symbolRowQualifies({ kind: 'known', line: SPLIT_ALPHABET_ROWS[0] }, single, 1)).toBe(false);
   });
 });

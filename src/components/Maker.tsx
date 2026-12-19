@@ -51,7 +51,7 @@ import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
-import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, withMemberBands } from '../lib/sheet-reader-plan';
+import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRow, symbolRowQualifies, withMemberBands } from '../lib/sheet-reader-plan';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
 
 const GUESS_CONTRADICTED_ALERT =
@@ -1248,6 +1248,25 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             };
             accentInput = { grouped: groupedRows, classified };
           }
+          // Shadow measurement only: fill qualifying symbol rows from their own
+          // reading. Visitors never get this charset.
+          const symbolCharset = [...(basePayload.combinedCharset as string[])];
+          if (!trust.trusted && basePayload.mergedUse === 'reader') {
+            const texts = basePayload.texts as string[];
+            const scores = basePayload.scores as number[];
+            const used = new Set(symbolCharset.join('').replaceAll(UNASSIGNED_CHAR, ''));
+            let line = -1;
+            accentInput.classified.forEach((row, i) => {
+              if (row.kind === 'words') return;
+              line++;
+              const groupedRow = accentInput!.grouped[i];
+              const ri = groupedRow.readingIndex;
+              if (ri === null || symbolCharset[line] !== (row.kind === 'unnamed' ? row.line : null)) return;
+              if (!symbolRowQualifies(row, groupedRow, scores[ri])) return;
+              symbolCharset[line] = nameSymbolRow(texts[ri], groupedRow.cells, used);
+              for (const ch of symbolCharset[line]) used.add(ch);
+            });
+          }
           const { readAccentRows } = await import('../lib/accent-reader');
           const accent = await readAccentRows(img, geom, accentInput.grouped, accentInput.classified);
           const mergedAccent = mergePlanWithGuess(
@@ -1263,6 +1282,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
               : guessDetail.lines;
           (window as unknown as { __readerShadow?: unknown }).__readerShadow = {
             ...basePayload,
+            symbolCharset,
             accentCharset: accent.accentCharset,
             combinedAccentCharset,
             combinedAccentMappingProblems: mappingProblems(combinedAccentCharset),
