@@ -4,6 +4,8 @@ import { DEFAULT_CHAR_LINES, guessCharsetDetail, guessCharsetFromRows } from '..
 import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
 import { classifyRows, groupMarkBands, mergePlanWithGuess } from '../src/lib/sheet-reader-plan';
 import { guessContradicted } from '../src/lib/sheet-reader-plan';
+import { markTitleBlock, withMemberBands } from '../src/lib/sheet-reader-plan';
+import type { ClassifiedRow, DetectedRowBand } from '../src/lib/sheet-reader-plan';
 
 const blanks = (n: number) => UNASSIGNED_CHAR.repeat(n);
 
@@ -445,5 +447,56 @@ describe('guessContradicted', () => {
         guessLines: standardSix,
       }),
     ).toEqual({ contradicted: false, reason: null });
+  });
+});
+
+describe('markTitleBlock', () => {
+  const standardFive: ClassifiedRow[] = SPLIT_ALPHABET_ROWS.map((line) => ({ kind: 'known', line }));
+  const unnamed = (cells: number): ClassifiedRow => ({ kind: 'unnamed', line: blanks(cells) });
+  const rowAt = (i: number, cells: number): DetectedRowBand => ({ y0: i * 200, y1: i * 200 + 100, cells });
+  // One detected band per row, spaced too far apart for groupMarkBands to join.
+  const separateRows = (cells: number[]) => {
+    const detected = cells.map((n, i) => rowAt(i, n));
+    return withMemberBands(groupMarkBands(detected), detected);
+  };
+
+  it('T1: marks an unnamed row of 2 cells above the five standard rows as words', () => {
+    const rows = separateRows([2, 13, 13, 13, 13, 10]);
+    const res = markTitleBlock([unnamed(2), ...standardFive], rows);
+    expect(res.classified).toEqual([{ kind: 'words' }, ...standardFive]);
+    expect(res.groupedRows).toEqual(rows);
+  });
+
+  it('T2: leaves an unnamed row of 13 cells above the five standard rows unchanged', () => {
+    const rows = separateRows([13, 13, 13, 13, 13, 10]);
+    const classified = [unnamed(13), ...standardFive];
+    expect(markTitleBlock(classified, rows)).toEqual({ classified, groupedRows: rows });
+  });
+
+  it('T3: leaves an unnamed row of 2 cells unchanged when only one letter row is known', () => {
+    const rows = separateRows([2, 13, 10]);
+    const classified = [unnamed(2), standardFive[0], standardFive[4]];
+    expect(markTitleBlock(classified, rows)).toEqual({ classified, groupedRows: rows });
+  });
+
+  it('T4: leaves an unnamed row of 2 cells below the five standard rows unchanged', () => {
+    const rows = separateRows([13, 13, 13, 13, 10, 2]);
+    const classified = [...standardFive, unnamed(2)];
+    expect(markTitleBlock(classified, rows)).toEqual({ classified, groupedRows: rows });
+  });
+
+  it('T5: splits a thin band joined above the first known letter row into its own words row', () => {
+    const detected: DetectedRowBand[] = [
+      { y0: 150, y1: 180, cells: 17 },
+      ...[13, 13, 13, 13, 10].map((n, i) => rowAt(i + 1, n)),
+    ];
+    const grouped = groupMarkBands(detected);
+    expect(grouped).toHaveLength(5);
+    expect(grouped[0]).toEqual({ y0: 150, y1: 300, cells: 13 });
+
+    const res = markTitleBlock(standardFive, withMemberBands(grouped, detected));
+    expect(res.classified).toEqual([{ kind: 'words' }, ...standardFive]);
+    expect(res.groupedRows.map(({ y0, y1, cells }) => ({ y0, y1, cells }))).toEqual(detected);
+    expect(res.groupedRows.map((r) => r.readingIndex)).toEqual([null, 0, 1, 2, 3, 4]);
   });
 });

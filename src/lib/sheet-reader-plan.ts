@@ -18,6 +18,10 @@ export const GUESS_GUARD_MAX_SIMILARITY = 0.3;
 export const GUESS_GUARD_MIN_ROWS = 2;
 export const GUESS_GUARD_MIN_DISAGREE_RATIO = 0.5;
 
+// A row above the first letter row is a title when it has at most this share of
+// a letter row's cells (ADR 0097). Do not tune.
+export const TITLE_MAX_CELL_RATIO = 0.5;
+
 export interface DetectedRowBand {
   y0: number;
   y1: number;
@@ -65,6 +69,27 @@ export function groupMarkBands(bands: DetectedRowBand[]): DetectedRowBand[] {
     out.push({ y0: cur.y0, y1: cur.y1, cells: cur.cells });
   }
   return out;
+}
+
+/** A grouped row that remembers which detected bands it was built from. */
+export interface GroupedRow extends DetectedRowBand {
+  bands: DetectedRowBand[];
+  /** Index of the grouped crop whose reading this row carries, or null for a
+   *  band markTitleBlock split off, which was never read by itself. */
+  readingIndex: number | null;
+}
+
+/** Pair each row from groupMarkBands with the detected bands inside it. */
+export function withMemberBands(grouped: DetectedRowBand[], detected: DetectedRowBand[]): GroupedRow[] {
+  return grouped.map((g, i) => ({
+    y0: g.y0,
+    y1: g.y1,
+    cells: g.cells,
+    bands: detected
+      .filter((b) => b.y0 >= g.y0 && b.y1 <= g.y1)
+      .map((b) => ({ y0: b.y0, y1: b.y1, cells: b.cells })),
+    readingIndex: i,
+  }));
 }
 
 function normalizeReadText(text: string): string {
@@ -242,6 +267,53 @@ export function classifyRows(rows: ReadRowInput[]): ClassifiedRow[] {
   }
 
   return out;
+}
+
+function medianOf(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** Mark a logo title and its subtitle as words by where they sit, for titles
+ *  too short for the words rule. Only rows above the first known letter row
+ *  count, and only when the sheet has at least two known letter rows.
+ *  Returns new arrays, aligned with each other, when anything changes. */
+export function markTitleBlock(
+  classified: ClassifiedRow[],
+  groupedRows: GroupedRow[],
+): { classified: ClassifiedRow[]; groupedRows: GroupedRow[] } {
+  const letterRows: number[] = [];
+  classified.forEach((r, i) => {
+    if (r.kind === 'known' && /^[A-Za-z]+$/.test(r.line)) letterRows.push(i);
+  });
+  if (letterRows.length < 2) return { classified, groupedRows };
+
+  const first = letterRows[0];
+  const maxTitleCells = medianOf(letterRows.map((i) => groupedRows[i].cells)) * TITLE_MAX_CELL_RATIO;
+
+  // A title is drawn as a few joined shapes, a row of characters as many.
+  const outClassified = classified.map((r, i): ClassifiedRow =>
+    i < first && r.kind === 'unnamed' && groupedRows[i].cells <= maxTitleCells ? { kind: 'words' } : r,
+  );
+  const outRows = [...groupedRows];
+
+  // A known letter row has no accents, so a band groupMarkBands joined above it
+  // is a subtitle, not marks.
+  const firstRow = groupedRows[first];
+  if (firstRow.bands.length > 1) {
+    const upper = firstRow.bands.slice(0, -1);
+    const own = firstRow.bands[firstRow.bands.length - 1];
+    outClassified.splice(first, 0, ...upper.map((): ClassifiedRow => ({ kind: 'words' })));
+    outRows.splice(
+      first,
+      1,
+      ...upper.map((b): GroupedRow => ({ ...b, bands: [b], readingIndex: null })),
+      { ...own, bands: [own], readingIndex: firstRow.readingIndex },
+    );
+  }
+
+  return { classified: outClassified, groupedRows: outRows };
 }
 
 export type MergedReaderPlan =

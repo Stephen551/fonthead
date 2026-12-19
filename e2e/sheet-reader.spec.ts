@@ -72,3 +72,16 @@ test('a trusted sheet (corpus/mono-consolas) never requests anything under /read
   await expect(page.getByRole('button', { name: 'download otf', exact: true })).toBeVisible({ timeout: 150_000 });
   expect(readerRequests).toEqual([]);
 });
+
+test('logo-title leaves out the one-word logo and the caption above the first row, and builds', async ({ page }) => {
+  await page.goto('/make');
+  await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
+  await page.locator('#sheet-file').setInputFiles('e2e/fixtures/corpus/logo-title-condensed-impact.png');
+
+  await expect(page.getByRole('button', { name: 'download otf', exact: true })).toBeVisible({ timeout: 150_000 });
+  await expect(page.locator('#maker-charset')).toHaveValue(SIX_STANDARD_ROWS.join('\n'));
+  const charsetAlert = page.locator('#maker-charset').locator('..').locator('[role="alert"]');
+  await expect(charsetAlert).toHaveCount(0);
+  const notice = page.locator('#maker-charset').locator('..').locator('p[role="status"]');
+  await expect(notice).toContainText('left out 2 rows of text that are not characters');
+});
