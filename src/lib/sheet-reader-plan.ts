@@ -18,6 +18,14 @@ export const GUESS_GUARD_MAX_SIMILARITY = 0.3;
 export const GUESS_GUARD_MIN_ROWS = 2;
 export const GUESS_GUARD_MIN_DISAGREE_RATIO = 0.5;
 
+// A row above the first letter row is a title when it has at most this share of
+// a letter row's cells (ADR 0097). Do not tune.
+export const TITLE_MAX_CELL_RATIO = 0.5;
+
+// Lowest mean reading score for naming a symbol row character by character
+// (ADR 0097). Shadow only. Change it from the symbols tuning set alone.
+export const SYMBOL_ROW_MIN_SCORE = 0.75;
+
 export interface DetectedRowBand {
   y0: number;
   y1: number;
@@ -65,6 +73,27 @@ export function groupMarkBands(bands: DetectedRowBand[]): DetectedRowBand[] {
     out.push({ y0: cur.y0, y1: cur.y1, cells: cur.cells });
   }
   return out;
+}
+
+/** A grouped row that remembers which detected bands it was built from. */
+export interface GroupedRow extends DetectedRowBand {
+  bands: DetectedRowBand[];
+  /** Index of the grouped crop whose reading this row carries, or null for a
+   *  band markTitleBlock split off, which was never read by itself. */
+  readingIndex: number | null;
+}
+
+/** Pair each row from groupMarkBands with the detected bands inside it. */
+export function withMemberBands(grouped: DetectedRowBand[], detected: DetectedRowBand[]): GroupedRow[] {
+  return grouped.map((g, i) => ({
+    y0: g.y0,
+    y1: g.y1,
+    cells: g.cells,
+    bands: detected
+      .filter((b) => b.y0 >= g.y0 && b.y1 <= g.y1)
+      .map((b) => ({ y0: b.y0, y1: b.y1, cells: b.cells })),
+    readingIndex: i,
+  }));
 }
 
 function normalizeReadText(text: string): string {
@@ -242,6 +271,71 @@ export function classifyRows(rows: ReadRowInput[]): ClassifiedRow[] {
   }
 
   return out;
+}
+
+function medianOf(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** Mark a logo title and its subtitle as words by where they sit, for titles
+ *  too short for the words rule. Only rows above the first known letter row
+ *  count, and only when the sheet has at least two known letter rows.
+ *  Returns new arrays, aligned with each other, when anything changes. */
+export function markTitleBlock(
+  classified: ClassifiedRow[],
+  groupedRows: GroupedRow[],
+): { classified: ClassifiedRow[]; groupedRows: GroupedRow[] } {
+  const letterRows: number[] = [];
+  classified.forEach((r, i) => {
+    if (r.kind === 'known' && /^[A-Za-z]+$/.test(r.line)) letterRows.push(i);
+  });
+  if (letterRows.length < 2) return { classified, groupedRows };
+
+  const first = letterRows[0];
+  const maxTitleCells = medianOf(letterRows.map((i) => groupedRows[i].cells)) * TITLE_MAX_CELL_RATIO;
+
+  // A title is drawn as a few joined shapes, a row of characters as many.
+  const outClassified = classified.map((r, i): ClassifiedRow =>
+    i < first && r.kind === 'unnamed' && groupedRows[i].cells <= maxTitleCells ? { kind: 'words' } : r,
+  );
+  const outRows = [...groupedRows];
+
+  // A known letter row has no accents, so a band groupMarkBands joined above it
+  // is a subtitle, not marks.
+  const firstRow = groupedRows[first];
+  if (firstRow.bands.length > 1) {
+    const upper = firstRow.bands.slice(0, -1);
+    const own = firstRow.bands[firstRow.bands.length - 1];
+    outClassified.splice(first, 0, ...upper.map((): ClassifiedRow => ({ kind: 'words' })));
+    outRows.splice(
+      first,
+      1,
+      ...upper.map((b): GroupedRow => ({ ...b, bands: [b], readingIndex: null })),
+      { ...own, bands: [own], readingIndex: firstRow.readingIndex },
+    );
+  }
+
+  return { classified: outClassified, groupedRows: outRows };
+}
+
+/** Whether a row may be named by nameSymbolRow: unnamed, read confidently, and
+ *  not a row groupMarkBands joined a mark band onto. Shadow only. */
+export function symbolRowQualifies(row: ClassifiedRow, grouped: GroupedRow, score: number): boolean {
+  return row.kind === 'unnamed' && grouped.bands.length === 1 && score >= SYMBOL_ROW_MIN_SCORE;
+}
+
+/** Name a symbol row from its own reading, in whatever order it was drawn. A
+ *  character is kept only if it is an ASCII mark that appears once in the row
+ *  and nowhere else on the sheet; every other cell stays blank. Shadow only. */
+export function nameSymbolRow(text: string, cells: number, used: ReadonlySet<string>): string {
+  const chars = Array.from(normalizeReadText(text));
+  if (chars.length !== cells) return UNASSIGNED_CHAR.repeat(Math.max(cells, 1));
+  // A repeat means at least one copy was misread, and the reading cannot say which.
+  const keep = (ch: string) =>
+    /^[!-/:-@[-`{-~]$/.test(ch) && !used.has(ch) && chars.indexOf(ch) === chars.lastIndexOf(ch);
+  return chars.map((ch) => (keep(ch) ? ch : UNASSIGNED_CHAR)).join('');
 }
 
 export type MergedReaderPlan =

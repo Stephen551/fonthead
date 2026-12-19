@@ -51,7 +51,7 @@ import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
-import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, mergePlanWithGuess } from '../lib/sheet-reader-plan';
+import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRow, symbolRowQualifies, withMemberBands } from '../lib/sheet-reader-plan';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
 
 const GUESS_CONTRADICTED_ALERT =
@@ -1034,7 +1034,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const useSupplementUpload = !isColor && !!supplementImgRef.current;
       let shadowPayload: Record<string, unknown> | null = null;
       let shadowAccentInput: {
-        grouped: ReturnType<typeof groupMarkBands>;
+        grouped: ReturnType<typeof withMemberBands>;
         classified: ReturnType<typeof classifyRows>;
       } | null = null;
 
@@ -1047,6 +1047,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           );
         });
 
+      const detectedBands = geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length }));
       const cropBandsFor = (grouped: Array<{ y0: number; y1: number; cells: number }>) =>
         grouped.map((gb) => {
           let x0 = Infinity;
@@ -1069,14 +1070,17 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         setStatusNote('Reading your sheet…');
         try {
           const outcome = await withReaderTimeout((async () => {
-            const grouped = groupMarkBands(geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length })));
+            const grouped = groupMarkBands(detectedBands);
             const { readSheetRows, paintOutWordsRows } = await import('../lib/sheet-reader');
             const { readings, loadMs, readMs } = await readSheetRows(img, cropBandsFor(grouped), geom.h, geom.w);
-            const classified = classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells })));
+            const { classified, groupedRows } = markTitleBlock(
+              classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells }))),
+              withMemberBands(grouped, detectedBands),
+            );
             const readerCharset = classified
               .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
               .map((r) => r.line);
-            const merged = mergePlanWithGuess(classified, grouped.length, geom.rows.length, guessDetail.lines);
+            const merged = mergePlanWithGuess(classified, groupedRows.length, geom.rows.length, guessDetail.lines);
             const combinedCharset = merged.use === 'reader' ? merged.lines : guessDetail.lines;
 
             const contradiction =
@@ -1112,17 +1116,17 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                   readMs,
                 }
               : null;
-            if (shadowOn) shadowAccentInput = { grouped, classified };
+            if (shadowOn) shadowAccentInput = { grouped: groupedRows, classified };
 
             if (merged.use !== 'reader') return { payload, applied: null, contradiction };
 
             if (merged.wordsRows.length > 0) {
               const wordsBandCount = merged.wordsRows.reduce((sum, wi) => {
-                const gb = grouped[wi];
+                const gb = groupedRows[wi];
                 if (!gb) return sum;
                 return sum + geom.rows.filter((r) => r.y0 >= gb.y0 && r.y1 <= gb.y1).length;
               }, 0);
-              const painted = await paintOutWordsRows(img, grouped, merged.wordsRows, geom.h, file.name);
+              const painted = await paintOutWordsRows(img, groupedRows, merged.wordsRows, geom.h, file.name);
               const newGeom = detectGeometry(painted.image, false);
               if (newGeom.rows.length !== geom.rows.length - wordsBandCount) {
                 return { payload, applied: null, contradiction: null };
@@ -1207,13 +1211,16 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           }
           if (!basePayload || !accentInput) {
             const { readSheetRows } = await import('../lib/sheet-reader');
-            const grouped = groupMarkBands(geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length })));
+            const grouped = groupMarkBands(detectedBands);
             const { readings, loadMs, readMs } = await readSheetRows(img, cropBandsFor(grouped), geom.h, geom.w);
-            const classified = classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells })));
+            const { classified, groupedRows } = markTitleBlock(
+              classifyRows(grouped.map((b, idx) => ({ text: readings[idx]?.text ?? '', cells: b.cells }))),
+              withMemberBands(grouped, detectedBands),
+            );
             const readerCharset = classified
               .filter((r): r is { kind: 'known'; line: string } | { kind: 'unnamed'; line: string } => r.kind !== 'words')
               .map((r) => r.line);
-            const merged = mergePlanWithGuess(classified, grouped.length, geom.rows.length, guessDetail.lines);
+            const merged = mergePlanWithGuess(classified, groupedRows.length, geom.rows.length, guessDetail.lines);
             const combinedCharset = trust.trusted
               ? guessDetail.lines
               : merged.use === 'reader'
@@ -1239,7 +1246,26 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
               loadMs,
               readMs,
             };
-            accentInput = { grouped, classified };
+            accentInput = { grouped: groupedRows, classified };
+          }
+          // Shadow measurement only: fill qualifying symbol rows from their own
+          // reading. Visitors never get this charset.
+          const symbolCharset = [...(basePayload.combinedCharset as string[])];
+          if (!trust.trusted && basePayload.mergedUse === 'reader') {
+            const texts = basePayload.texts as string[];
+            const scores = basePayload.scores as number[];
+            const used = new Set(symbolCharset.join('').replaceAll(UNASSIGNED_CHAR, ''));
+            let line = -1;
+            accentInput.classified.forEach((row, i) => {
+              if (row.kind === 'words') return;
+              line++;
+              const groupedRow = accentInput!.grouped[i];
+              const ri = groupedRow.readingIndex;
+              if (ri === null || symbolCharset[line] !== (row.kind === 'unnamed' ? row.line : null)) return;
+              if (!symbolRowQualifies(row, groupedRow, scores[ri])) return;
+              symbolCharset[line] = nameSymbolRow(texts[ri], groupedRow.cells, used);
+              for (const ch of symbolCharset[line]) used.add(ch);
+            });
           }
           const { readAccentRows } = await import('../lib/accent-reader');
           const accent = await readAccentRows(img, geom, accentInput.grouped, accentInput.classified);
@@ -1256,6 +1282,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
               : guessDetail.lines;
           (window as unknown as { __readerShadow?: unknown }).__readerShadow = {
             ...basePayload,
+            symbolCharset,
             accentCharset: accent.accentCharset,
             combinedAccentCharset,
             combinedAccentMappingProblems: mappingProblems(combinedAccentCharset),

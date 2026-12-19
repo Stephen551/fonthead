@@ -42,6 +42,37 @@ const TITLED_FACES = {
 };
 const TITLED_TRUTH = ['~', '~', ...ROWS];
 
+// Logo-titled sheets: one large word at twice the size of the first row, a small
+// caption close under it and close above the first row, then the six standard
+// ROWS. Unlike the titled sheets, the one word has too few repeated letters for
+// the words rule, and the caption sits near enough to the first row to look like
+// a band of accent marks.
+const LOGO_TITLE = 'SKYLARK';
+const LOGO_CAPTION = 'FONT SPECIMEN SHEET';
+const LOGO_FACES = {
+  'logo-title-condensed-impact': FACES['condensed-impact'],
+  'logo-title-serif-georgia': FACES['serif-georgia'],
+};
+const LOGO_TRUTH = ['~', '~', ...ROWS];
+
+// Symbol tuning sheets: the five standard letter and digit rows, then two symbol
+// rows in an order no known row uses.
+const SYMBOL_ROWS = [...ROWS.slice(0, 5), '.,:;!?\'"()[]{}', '@#$%^&*+-=_/\\|<>'];
+const SYMBOL_FACES = {
+  'symbols-serif-georgia': FACES['serif-georgia'],
+  'symbols-hand-segoeprint': FACES['hand-segoeprint'],
+  'symbols-mono-consolas': FACES['mono-consolas'],
+};
+
+// Fresh symbol test set: three faces not used for tuning, the same 30 symbols in
+// another order, split 12 and 18. Committed before it was scored (ADR 0097).
+const SYMBOL_TEST_ROWS = [...ROWS.slice(0, 5), '&{?/;]*"<=@,', "$|)-.}^!_>(#'+\\:[%"];
+const SYMBOL_TEST_FACES = {
+  'symbols-test-light-segoe': FACES['light-segoe'],
+  'symbols-test-rounded-comic': FACES['rounded-comic'],
+  'symbols-test-serif-italic-times': FACES['serif-italic-times'],
+};
+
 // Accented tuning sheets: the five standard letter and digit rows followed by
 // four accented Latin rows, spanning serif, script, hand, and mono faces.
 const ACCENT_EXTRA_ROWS = [
@@ -75,6 +106,11 @@ const ACCENT_TEST_FACES = {
   'light-segoe': FACES['light-segoe'],
 };
 
+const SYMBOL_SHEETS = Object.fromEntries([
+  ...Object.entries(SYMBOL_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_ROWS }]),
+  ...Object.entries(SYMBOL_TEST_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_TEST_ROWS }]),
+]);
+
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 100, height: 100 } });
 await page.setContent('<body></body>');
@@ -86,6 +122,10 @@ const results = await page.evaluate(
     titledFaces,
     titleText,
     captionText,
+    logoFaces,
+    logoTitle,
+    logoCaption,
+    symbolSheets,
     accentFaces,
     accentRows,
     accentTestFaces,
@@ -165,6 +205,53 @@ const results = await page.evaluate(
       return canvas.toDataURL('image/png').split(',')[1];
     };
 
+    const renderLogoSheet = (spec, title, caption) => {
+      const W = 2200;
+      const rowH = 265;
+      const style = spec.style || 'normal';
+      const weight = spec.weight || 700;
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const fontOf = (size) => `${style} ${weight} ${size}px '${spec.family}'`;
+      // same row sizing rule as renderSheet
+      const sizeOf = (row) => {
+        ctx.font = fontOf(150);
+        const widest = Math.max(...[...row].map((ch) => ctx.measureText(ch).width)) || 1;
+        const maxGlyphW = (W / row.length) * 0.68;
+        return widest > maxGlyphW ? Math.max(48, Math.floor((150 * maxGlyphW) / widest)) : 150;
+      };
+      const firstSize = sizeOf(rows[0]);
+      ctx.font = fontOf(firstSize);
+      const firstAscent = ctx.measureText(rows[0]).actualBoundingBoxAscent;
+      const titleSize = firstSize * 2;
+      ctx.font = fontOf(titleSize);
+      const titleBaseline = Math.ceil(60 + ctx.measureText(title).actualBoundingBoxAscent);
+      const captionFont = `normal 400 ${Math.round(firstSize * 0.36)}px sans-serif`;
+      ctx.font = captionFont;
+      const captionAscent = ctx.measureText(caption).actualBoundingBoxAscent;
+      const captionBaseline = Math.ceil(titleBaseline + captionAscent * 1.8);
+      const firstBaseline = Math.ceil(captionBaseline + captionAscent * 0.8 + firstAscent);
+      canvas.width = W;
+      canvas.height = firstBaseline + (rows.length - 1) * rowH + 140;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, canvas.height);
+      ctx.fillStyle = '#000000';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = fontOf(titleSize);
+      ctx.fillText(title, W / 2, titleBaseline);
+      ctx.font = captionFont;
+      ctx.fillText(caption, W / 2, captionBaseline);
+      rows.forEach((row, r) => {
+        const cellW = W / row.length;
+        ctx.font = fontOf(sizeOf(row));
+        for (let i = 0; i < row.length; i++) {
+          ctx.fillText(row[i], i * cellW + cellW / 2, firstBaseline + r * rowH);
+        }
+      });
+      return canvas.toDataURL('image/png').split(',')[1];
+    };
+
     for (const [name, spec] of Object.entries(faces)) {
       if (!hasFace(spec.family)) {
         skipped.push(name);
@@ -179,6 +266,22 @@ const results = await page.evaluate(
         continue;
       }
       madeTitled[name] = renderSheet(spec, { title: titleText, caption: captionText });
+    }
+    const madeLogo = {};
+    for (const [name, spec] of Object.entries(logoFaces)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeLogo[name] = renderLogoSheet(spec, logoTitle, logoCaption);
+    }
+    const madeSymbols = {};
+    for (const [name, { spec, truth }] of Object.entries(symbolSheets)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeSymbols[name] = { b64: renderSheet(spec, null, truth), truth };
     }
     const madeAccents = {};
     for (const [name, spec] of Object.entries(accentFaces)) {
@@ -203,7 +306,7 @@ const results = await page.evaluate(
         truth: accentTestLayoutY,
       };
     }
-    return { made, madeTitled, madeAccents, madeAccentTests, skipped };
+    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, skipped };
   },
   {
     faces: FACES,
@@ -211,6 +314,10 @@ const results = await page.evaluate(
     titledFaces: TITLED_FACES,
     titleText: TITLED_TITLE,
     captionText: TITLED_CAPTION,
+    logoFaces: LOGO_FACES,
+    logoTitle: LOGO_TITLE,
+    logoCaption: LOGO_CAPTION,
+    symbolSheets: SYMBOL_SHEETS,
     accentFaces: ACCENT_FACES,
     accentRows: ACCENT_ROWS,
     accentTestFaces: ACCENT_TEST_FACES,
@@ -222,7 +329,9 @@ const results = await page.evaluate(
 const titledOnly = process.argv.includes('--titled-only');
 const accentsOnly = process.argv.includes('--accents-only');
 const accentsTestOnly = process.argv.includes('--accents-test-only');
-const anySubset = titledOnly || accentsOnly || accentsTestOnly;
+const logoTitleOnly = process.argv.includes('--logo-title-only');
+const symbolsOnly = process.argv.includes('--symbols-only');
+const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly;
 const written = [];
 if (!anySubset) {
   for (const [name, b64] of Object.entries(results.made)) {
@@ -234,6 +343,20 @@ if (!anySubset || titledOnly) {
   for (const [name, b64] of Object.entries(results.madeTitled)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
     writeFileSync(`${OUT}/${name}.txt`, TITLED_TRUTH.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+if (!anySubset || logoTitleOnly) {
+  for (const [name, b64] of Object.entries(results.madeLogo)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, LOGO_TRUTH.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+if (!anySubset || symbolsOnly) {
+  for (const [name, entry] of Object.entries(results.madeSymbols)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(entry.b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, entry.truth.join('\n') + '\n', 'utf8');
     written.push(name);
   }
 }
