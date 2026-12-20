@@ -140,6 +140,18 @@ export interface Glyph {
   variantSuffix?: string;
   /** Keeps supplement drawings out of the base alphabet's baseline references. */
   supplement?: boolean;
+  /** Set only when the first trace of the cell came back empty: which later try
+   *  in rowToGlyphs drew it. Diagnostic only; the font build ignores it. */
+  traceTry?: 2 | 3;
+}
+
+/** How many drawings in a build needed the second or third try, and which. */
+export function retraceSummary(glyphs: Glyph[]): { retraced: number; retracedBy: Record<string, 2 | 3> } {
+  const retried = glyphs.filter((g) => g.traceTry);
+  return {
+    retraced: retried.length,
+    retracedBy: Object.fromEntries(retried.map((g) => [g.char + (g.variantSuffix ?? ''), g.traceTry!])),
+  };
 }
 
 /**
@@ -753,6 +765,30 @@ async function rowToGlyphs(
     const paths = TC.extractPathDFromSvg(svg);
     let keep = filterFilledGlyphPaths(paths, rowH, map.baselineYInCell);
     keep = cullForeignTopTails(keep, cy1 - cy0, ch);
+    // The cell was found at opts.threshold but redrawn at the stricter cutoff
+    // above, so ink between the two is a letter there and blank paper here.
+    // Only a cell that came back empty gets a second look (ADR 0098): first at
+    // the cutoff that found it, then from the very pixels that found it.
+    let traceTry: Glyph['traceTry'];
+    if (keep.length === 0 && scale > 1 && sourceImg) {
+      const filterCell = (cellSvg: string) =>
+        cullForeignTopTails(filterFilledGlyphPaths(TC.extractPathDFromSvg(cellSvg), rowH, map.baselineYInCell), cy1 - cy0, ch);
+      const ssCell = supersampleMonoCell(sourceImg, cx0, cy0, cx1, cy1, scale, opts.threshold, opts.invert, owned.owner, i, illuminated);
+      keep = filterCell(await TC.traceCellBitmap(
+        ssCell,
+        turdsize * scale * scale,
+        opts.optcurve,
+        Math.max(opts.alphamax, 1.15),
+        opts.opttolerance,
+        1 / scale,
+      ));
+      traceTry = 2;
+      if (keep.length === 0) {
+        const cell = TC.extractCellBinary(data, W, cx0, cx1, cy0, cy1, owned.owner, i);
+        keep = filterCell(await TC.traceCellBitmap(cell, turdsize, opts.optcurve, opts.alphamax, opts.opttolerance));
+        traceTry = 3;
+      }
+    }
     if (keep.length === 0) continue;
     const glyph: Glyph = {
       char: ch,
@@ -762,6 +798,7 @@ async function rowToGlyphs(
       cellH: map.cellH,
       baselineYInCell: map.baselineYInCell,
     };
+    if (traceTry) glyph.traceTry = traceTry;
     glyphs.push(glyph);
     cells[i] = glyph;
   }
@@ -1642,7 +1679,7 @@ export async function editMonoRow(
   smoothJoins?: boolean,
   style?: string,
   sheetIndex = 0,
-): Promise<{ result: FontResult; glyphCount: number; report: GlyphReport[]; rows: MonoRowInfo[]; variants: number }> {
+): Promise<{ result: FontResult; glyphCount: number; report: GlyphReport[]; rows: MonoRowInfo[]; variants: number } & ReturnType<typeof retraceSummary>> {
   const base = _monoSession;
   if (!base) throw new Error('no mono build session — build a font first');
   const s = [base, ...base.variantSheets, ...(base.supplementSheet ? [base.supplementSheet] : [])][sheetIndex];
@@ -1673,7 +1710,7 @@ export async function editMonoRow(
       { family: family.trim() || 'Handmade', style, formats: ['otf', 'ttf', 'woff2'], spacingPct, trimFlourishes, connect, connectOverlapPct, smoothJoins, naturalVariation: base.variantSheets.length > 0 },
       onProgress,
     );
-    return { result, glyphCount: glyphs.length, report: reportForGlyphs(glyphs), rows: s.rowInfo.slice(), variants: base.variantSheets.length };
+    return { result, glyphCount: glyphs.length, report: reportForGlyphs(glyphs), rows: s.rowInfo.slice(), variants: base.variantSheets.length, ...retraceSummary(merged) };
   } catch (e) {
     s.rowGlyphs[rowIndex] = prevGlyphs;
     s.rowInfo[rowIndex] = prevInfo;
