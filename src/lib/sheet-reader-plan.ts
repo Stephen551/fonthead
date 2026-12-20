@@ -2,7 +2,14 @@ import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from './cha
 import { charsetFitsRows, tolerance } from './charset-layouts';
 import { DEFAULT_CHAR_LINES } from './maker';
 import { UNASSIGNED_CHAR } from './maker-checks';
-import { checkSymbolShape, isLookAlike, type SymbolShape } from './symbol-shape';
+import {
+  checkPeriodCommaPair,
+  checkSymbolShape,
+  isGuarded,
+  ROW_TALL_ENOUGH_RATIO,
+  type PairCell,
+  type SymbolShape,
+} from './symbol-shape';
 
 // Fixed thresholds verified against the 23-sheet scoreboard. Do not tune.
 export const MARK_BAND_MAX_HEIGHT_RATIO = 0.55;
@@ -339,15 +346,29 @@ export function nameSymbolRow(text: string, cells: number, used: ReadonlySet<str
   return chars.map((ch) => (keep(ch) ? ch : UNASSIGNED_CHAR)).join('');
 }
 
-/** Blank every look-alike character whose cell does not show its shape. A name is
- *  only ever removed here, never swapped for the other one of the pair. */
-export function checkSymbolRowShapes(line: string, shapes: readonly SymbolShape[]): string {
+/** Blank every guarded character whose cell does not confirm it (ADR 0100).
+ *  tallEnough says whether the row may use position rules. . and , are always
+ *  blanked here: only the pair rule in nameSymbolRows can keep them. A name is
+ *  only ever removed, never swapped for another. */
+export function checkSymbolRowShapes(line: string, shapes: readonly SymbolShape[], tallEnough = false): string {
   return Array.from(line)
     .map((ch, i) => {
-      if (!isLookAlike(ch)) return ch;
-      return shapes[i] && checkSymbolShape(ch, shapes[i]) === 'agrees' ? ch : UNASSIGNED_CHAR;
+      if (!isGuarded(ch)) return ch;
+      return shapes[i] && checkSymbolShape(ch, shapes[i], tallEnough) === 'agrees' ? ch : UNASSIGNED_CHAR;
     })
     .join('');
+}
+
+/** For each row, whether its band is tall enough for position rules: at least
+ *  ROW_TALL_ENOUGH_RATIO times the median band height of the known letter rows.
+ *  With no known letter row, no row is. */
+export function symbolRowsTallEnough(classified: ClassifiedRow[], groupedRows: DetectedRowBand[]): boolean[] {
+  const letterHeights = classified.flatMap((r, i) =>
+    r.kind === 'known' && /^[A-Za-z]+$/.test(r.line) ? [groupedRows[i].y1 - groupedRows[i].y0] : [],
+  );
+  if (letterHeights.length === 0) return classified.map(() => false);
+  const min = medianOf(letterHeights) * ROW_TALL_ENOUGH_RATIO;
+  return groupedRows.map((g) => g.y1 - g.y0 >= min);
 }
 
 export interface SymbolRowsInput {
@@ -362,10 +383,14 @@ export interface SymbolRowsInput {
 }
 
 /** Fill the qualifying blank rows of a merged charset from their own readings,
- *  then check each look-alike by shape (ADR 0097, ADR 0099). */
+ *  then keep each guarded character only where its cell confirms it (ADR 0097,
+ *  ADR 0099, ADR 0100). A name the check removes does not count as used, so a
+ *  later row may name it. Every . and , the rule names goes to the pair rule. */
 export function nameSymbolRows({ lines, classified, groupedRows, readings, shapesOf }: SymbolRowsInput): string[] {
   const out = [...lines];
   const used = new Set(out.join('').replaceAll(UNASSIGNED_CHAR, ''));
+  const tall = symbolRowsTallEnough(classified, groupedRows);
+  const pairCells: Array<PairCell & { line: number; col: number }> = [];
   let line = -1;
   classified.forEach((row, i) => {
     if (row.kind === 'words') return;
@@ -374,9 +399,24 @@ export function nameSymbolRows({ lines, classified, groupedRows, readings, shape
     if (ri === null || row.kind !== 'unnamed' || out[line] !== row.line) return;
     if (!symbolRowQualifies(row, groupedRows[i], readings[ri].score)) return;
     const named = nameSymbolRow(readings[ri].text, groupedRows[i].cells, used);
-    out[line] = shapesOf ? checkSymbolRowShapes(named, shapesOf(groupedRows[i])) : named;
+    if (shapesOf) {
+      const shapes = shapesOf(groupedRows[i]);
+      Array.from(named).forEach((ch, col) => {
+        if (ch === '.' || ch === ',') pairCells.push({ ch, shape: shapes[col], tallEnough: tall[i], line, col });
+      });
+      out[line] = checkSymbolRowShapes(named, shapes, tall[i]);
+    } else {
+      out[line] = named;
+    }
     for (const ch of out[line]) used.add(ch);
   });
+  if (pairCells.length > 0 && checkPeriodCommaPair(pairCells)) {
+    for (const c of pairCells) {
+      const chars = Array.from(out[c.line]);
+      chars[c.col] = c.ch;
+      out[c.line] = chars.join('');
+    }
+  }
   return out;
 }
 

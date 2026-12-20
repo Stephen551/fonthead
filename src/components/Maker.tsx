@@ -52,8 +52,8 @@ import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
-import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRows, withMemberBands, type GroupedRow } from '../lib/sheet-reader-plan';
-import { measureSymbolCell } from '../lib/symbol-shape';
+import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRows, symbolRowsTallEnough, withMemberBands, type GroupedRow } from '../lib/sheet-reader-plan';
+import { measureGuardedCell } from '../lib/symbol-shape';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
 
 const GUESS_CONTRADICTED_ALERT =
@@ -1055,12 +1055,12 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         });
 
       const detectedBands = geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length }));
-      // The shape of the ink in each cell of one detected row, for the look-alike
-      // symbol check. No ink kept means no shapes, and so no look-alike names.
+      // The shape of the ink in each cell of one detected row, for the guarded
+      // symbol check. No ink kept means no shapes, and so no guarded names.
       const symbolShapesOf = (row: GroupedRow) => {
         const found = geom.rows.find((r) => r.y0 === row.y0 && r.y1 === row.y1);
         const ink = geom.ink;
-        return found && ink ? found.cells.map(([x0, x1]) => measureSymbolCell(ink, x0, found.y0, x1, found.y1)) : [];
+        return found && ink ? found.cells.map(([x0, x1]) => measureGuardedCell(ink, x0, found.y0, x1, found.y1)) : [];
       };
       const cropBandsFor = (grouped: Array<{ y0: number; y1: number; cells: number }>) =>
         grouped.map((gb) => {
@@ -1270,6 +1270,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           let symbolCharset = combined;
           let symbolCharsetUnchecked = combined;
           let symbolShapes: ReturnType<typeof symbolShapesOf>[] = [];
+          let symbolTallEnough: boolean[] = [];
           if (!trust.trusted && basePayload.mergedUse === 'reader') {
             const texts = basePayload.texts as string[];
             const scores = basePayload.scores as number[];
@@ -1282,6 +1283,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             symbolCharset = nameSymbolRows({ ...input, shapesOf: symbolShapesOf });
             symbolCharsetUnchecked = nameSymbolRows({ ...input, shapesOf: null });
             symbolShapes = grouped.filter((_, i) => classified[i].kind !== 'words').map(symbolShapesOf);
+            symbolTallEnough = symbolRowsTallEnough(classified, grouped).filter((_, i) => classified[i].kind !== 'words');
           }
           const symbolScores = grouped
             .filter((_, i) => classified[i].kind !== 'words')
@@ -1304,6 +1306,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             symbolCharset,
             symbolCharsetUnchecked,
             symbolShapes,
+            symbolTallEnough,
             symbolScores,
             accentCharset: accent.accentCharset,
             combinedAccentCharset,

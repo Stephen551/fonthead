@@ -1,7 +1,8 @@
-// Shape check for look-alike symbols (ADR 0099). The sheet reader can mix up
-// marks that differ only by a small feature of shape, such as : and ;. Counting
-// and measuring the separate pieces of ink in the cell settles those pairs.
-// The check only removes names. It never supplies one.
+// Shape check for guarded symbols (ADR 0099, ADR 0100). Thin strokes and dots
+// are the marks the sheet reader mixes up, and a wrong one passes every other
+// check. So a guarded character keeps its name only when the ink in its cell
+// confirms it. The check only removes names. It never supplies one, and it
+// never swaps one character for another.
 
 /** A black and white sheet as binarizeFull returns it: RGBA bytes, ink is 0. */
 export interface SheetInk {
@@ -18,54 +19,132 @@ export interface SymbolShape {
   /** Size of the box around all the ink in the cell. */
   width: number;
   height: number;
+  /** Mean inked column of the top third of the ink box minus that of the bottom
+   *  third, divided by the box width. Positive leans like /, negative like \. */
+  slant?: number;
+  /** Top and bottom of the ink box as a share of the row band height, 0 at the
+   *  top of the band and 1 at the bottom. */
+  top?: number;
+  bottom?: number;
 }
 
 export type ShapeVerdict = 'agrees' | 'disagrees' | 'cannot tell';
 
-// Height of the lower blob divided by height of the upper blob, for : and ;
+/** Characters kept only when their shape confirms them. */
+export const GUARDED_SYMBOLS = '|/\\!:;.,\'"-_`~';
+const GUARDED = new Set(GUARDED_SYMBOLS);
+
+/** Characters that are always blank: no rule was measured for them. */
+const NEVER = new Set('`~');
+
+// A row is tall enough for position rules when its band is at least this share
+// of the median band height of the known letter rows.
+export const ROW_TALL_ENOUGH_RATIO = 0.6;
+
+// |: slant within this either side of 0, width over height at most this.
+export const BAR_MAX_SLANT = 0.15;
+export const BAR_MAX_WIDTH_RATIO = 0.2;
+// / at least this slant, \ at most minus this.
+export const SLASH_MIN_SLANT = 0.3;
+// !: upper blob height over lower blob height at least this.
+export const BANG_MIN_RATIO = 2.0;
+// Lower blob height over upper blob height, for : and ;
 export const COLON_MAX_RATIO = 1.15;
 export const SEMICOLON_MIN_RATIO = 1.25;
-// Height divided by width of the single blob, for . and ,
-export const PERIOD_MAX_RATIO = 1.08;
-export const COMMA_MIN_RATIO = 1.15;
+// ' and ": bottom of the ink at most this far down the row.
+export const QUOTE_MAX_BOTTOM = 0.5;
+// -: height over width at most this, centre between these.
+export const HYPHEN_MAX_HEIGHT_RATIO = 0.7;
+export const HYPHEN_MIN_CENTRE = 0.35;
+export const HYPHEN_MAX_CENTRE = 0.65;
+// _: height over width at most this, centre at least this.
+export const UNDERSCORE_MAX_HEIGHT_RATIO = 0.25;
+export const UNDERSCORE_MIN_CENTRE = 0.68;
+// . and , pair: top of each at least this, comma height over period height at least this.
+export const PAIR_MIN_TOP = 0.5;
+export const COMMA_MIN_HEIGHT_RATIO = 1.25;
 
-const LOOK_ALIKES = new Set(':;.,\'"!|');
-
-/** Whether a character belongs to one of the four pairs the check knows. */
-export function isLookAlike(ch: string): boolean {
-  return LOOK_ALIKES.has(ch);
+/** Whether a character is in the guarded set. */
+export function isGuarded(ch: string): boolean {
+  return GUARDED.has(ch);
 }
 
-/** The measure that tells the character's pair apart, or null when the cell does
- *  not have the pieces that measure needs. */
-export function lookAlikeMeasure(ch: string, shape: SymbolShape): number | null {
-  if (ch === ':' || ch === ';') {
-    return shape.stacked.length === 2 ? shape.stacked[1] / shape.stacked[0] : null;
+const oneBlob = (s: SymbolShape) => s.stacked.length === 1;
+const twoStacked = (s: SymbolShape) => s.stacked.length === 2;
+
+/** The verdict from a list of conditions that must all hold. */
+const allOf = (...conditions: boolean[]): ShapeVerdict => (conditions.every(Boolean) ? 'agrees' : 'disagrees');
+
+/** Check a guarded character against the ink in its cell. tallEnough says
+ *  whether the row holds tall symbols, so that position in it means something.
+ *  . and , answer 'cannot tell' here: only checkPeriodCommaPair can keep them.
+ *  A character outside the guarded set is always 'cannot tell'. */
+export function checkSymbolShape(ch: string, shape: SymbolShape, tallEnough = false): ShapeVerdict {
+  if (!GUARDED.has(ch) || NEVER.has(ch) || ch === '.' || ch === ',') return 'cannot tell';
+  const { slant, top, bottom } = shape;
+  const positioned = tallEnough && top !== undefined && bottom !== undefined;
+  const centre = positioned ? (top! + bottom!) / 2 : 0;
+  switch (ch) {
+    case '|':
+      if (slant === undefined) return 'cannot tell';
+      return allOf(oneBlob(shape), Math.abs(slant) <= BAR_MAX_SLANT, shape.width / shape.height <= BAR_MAX_WIDTH_RATIO);
+    case '/':
+      if (slant === undefined) return 'cannot tell';
+      return allOf(oneBlob(shape), slant >= SLASH_MIN_SLANT);
+    case '\\':
+      if (slant === undefined) return 'cannot tell';
+      return allOf(oneBlob(shape), slant <= -SLASH_MIN_SLANT);
+    case '!':
+      return allOf(twoStacked(shape) && shape.stacked[0] / shape.stacked[1] >= BANG_MIN_RATIO);
+    case ':':
+      return allOf(twoStacked(shape) && shape.stacked[1] / shape.stacked[0] <= COLON_MAX_RATIO);
+    case ';':
+      return allOf(twoStacked(shape) && shape.stacked[1] / shape.stacked[0] >= SEMICOLON_MIN_RATIO);
+    case "'":
+      if (!positioned) return 'cannot tell';
+      return allOf(oneBlob(shape), shape.sideBySide === 1, bottom! <= QUOTE_MAX_BOTTOM);
+    case '"':
+      if (!positioned) return 'cannot tell';
+      return allOf(shape.sideBySide === 2, bottom! <= QUOTE_MAX_BOTTOM);
+    case '-':
+      if (!positioned) return 'cannot tell';
+      return allOf(
+        oneBlob(shape),
+        shape.height / shape.width <= HYPHEN_MAX_HEIGHT_RATIO,
+        centre >= HYPHEN_MIN_CENTRE && centre <= HYPHEN_MAX_CENTRE,
+      );
+    case '_':
+      if (!positioned) return 'cannot tell';
+      return allOf(oneBlob(shape), shape.height / shape.width <= UNDERSCORE_MAX_HEIGHT_RATIO, centre >= UNDERSCORE_MIN_CENTRE);
   }
-  if (ch === '.' || ch === ',') {
-    return shape.stacked.length === 1 && shape.sideBySide === 1 ? shape.height / shape.width : null;
-  }
-  if (ch === "'" || ch === '"') return shape.sideBySide;
-  if (ch === '!' || ch === '|') return shape.stacked.length;
-  return null;
+  return 'cannot tell';
 }
 
-/** Which of the pair the shape shows, or null when it cannot decide. */
-function shapeSays(ch: string, shape: SymbolShape): string | null {
-  const m = lookAlikeMeasure(ch, shape);
-  if (m === null) return null;
-  if (ch === ':' || ch === ';') return m <= COLON_MAX_RATIO ? ':' : m >= SEMICOLON_MIN_RATIO ? ';' : null;
-  if (ch === '.' || ch === ',') return m <= PERIOD_MAX_RATIO ? '.' : m >= COMMA_MIN_RATIO ? ',' : null;
-  if (ch === "'" || ch === '"') return m === 1 ? "'" : m === 2 ? '"' : null;
-  return m === 2 ? '!' : m === 1 ? '|' : null;
+/** One cell the symbol rule named . or , with its shape and its row. */
+export interface PairCell {
+  ch: string;
+  shape: SymbolShape | undefined;
+  tallEnough: boolean;
 }
 
-/** Check a look-alike character against the ink in its cell. A character outside
- *  the four pairs is always 'cannot tell'; callers ask isLookAlike first. */
-export function checkSymbolShape(ch: string, shape: SymbolShape): ShapeVerdict {
-  const says = isLookAlike(ch) ? shapeSays(ch, shape) : null;
-  if (says === null) return 'cannot tell';
-  return says === ch ? 'agrees' : 'disagrees';
+/** The . and , rule: one cell cannot tell a period from a comma, so both are
+ *  named together or not at all. Every cell the rule named . or , on the sheet
+ *  is passed in. True keeps both; false blanks every one of them. */
+export function checkPeriodCommaPair(cells: readonly PairCell[]): boolean {
+  const periods = cells.filter((c) => c.ch === '.');
+  const commas = cells.filter((c) => c.ch === ',');
+  if (periods.length !== 1 || commas.length !== 1) return false;
+  const fits = (c: PairCell) =>
+    !!c.shape &&
+    c.tallEnough &&
+    oneBlob(c.shape) &&
+    c.shape.sideBySide === 1 &&
+    c.shape.top !== undefined &&
+    c.shape.top >= PAIR_MIN_TOP;
+  const [period, comma] = [periods[0], commas[0]];
+  if (!fits(period) || !fits(comma)) return false;
+  // If the reader had swapped the two names, the taller cell would be the one named .
+  return comma.shape!.height / period.shape!.height >= COMMA_MIN_HEIGHT_RATIO;
 }
 
 /** Lengths of the runs of true values. */
@@ -101,5 +180,47 @@ export function measureSymbolCell(ink: SheetInk, x0: number, y0: number, x1: num
     sideBySide: runLengths(cols).length,
     width: extent(cols),
     height: extent(rows),
+  };
+}
+
+/** measureSymbolCell plus slant and place in the row, for the guarded set. The
+ *  cell's rows y0 up to y1 must be the detected row band, since top and bottom
+ *  are shares of it. A cell with no ink gets no slant, top or bottom. */
+export function measureGuardedCell(ink: SheetInk, x0: number, y0: number, x1: number, y1: number): SymbolShape {
+  const base = measureSymbolCell(ink, x0, y0, x1, y1);
+  if (base.height === 0 || base.width === 0) return base;
+  const isInk = (x: number, y: number) => ink.data[(y * ink.w + x) * 4] === 0;
+  const rowHasInk = (y: number) => {
+    for (let x = x0; x < x1; x++) if (isInk(x, y)) return true;
+    return false;
+  };
+  let first = y0;
+  while (!rowHasInk(first)) first++;
+  let last = y1 - 1;
+  while (!rowHasInk(last)) last--;
+  const third = Math.max(1, Math.floor(base.height / 3));
+  // Mean of the columns that have any ink in rows from up to to.
+  const meanInkedColumn = (from: number, to: number) => {
+    let sum = 0;
+    let n = 0;
+    for (let x = x0; x < x1; x++) {
+      for (let y = from; y < to; y++) {
+        if (isInk(x, y)) {
+          sum += x;
+          n++;
+          break;
+        }
+      }
+    }
+    return n ? sum / n : 0;
+  };
+  const topMean = meanInkedColumn(first, first + third);
+  const bottomMean = meanInkedColumn(last + 1 - third, last + 1);
+  const band = y1 - y0;
+  return {
+    ...base,
+    slant: (topMean - bottomMean) / base.width,
+    top: (first - y0) / band,
+    bottom: (last + 1 - y0) / band,
   };
 }
