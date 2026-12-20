@@ -2,6 +2,7 @@ import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from './cha
 import { charsetFitsRows, tolerance } from './charset-layouts';
 import { DEFAULT_CHAR_LINES } from './maker';
 import { UNASSIGNED_CHAR } from './maker-checks';
+import { checkSymbolShape, isLookAlike, type SymbolShape } from './symbol-shape';
 
 // Fixed thresholds verified against the 23-sheet scoreboard. Do not tune.
 export const MARK_BAND_MAX_HEIGHT_RATIO = 0.55;
@@ -336,6 +337,47 @@ export function nameSymbolRow(text: string, cells: number, used: ReadonlySet<str
   const keep = (ch: string) =>
     /^[!-/:-@[-`{-~]$/.test(ch) && !used.has(ch) && chars.indexOf(ch) === chars.lastIndexOf(ch);
   return chars.map((ch) => (keep(ch) ? ch : UNASSIGNED_CHAR)).join('');
+}
+
+/** Blank every look-alike character whose cell does not show its shape. A name is
+ *  only ever removed here, never swapped for the other one of the pair. */
+export function checkSymbolRowShapes(line: string, shapes: readonly SymbolShape[]): string {
+  return Array.from(line)
+    .map((ch, i) => {
+      if (!isLookAlike(ch)) return ch;
+      return shapes[i] && checkSymbolShape(ch, shapes[i]) === 'agrees' ? ch : UNASSIGNED_CHAR;
+    })
+    .join('');
+}
+
+export interface SymbolRowsInput {
+  /** The merged charset, one line per row that is not words. */
+  lines: string[];
+  classified: ClassifiedRow[];
+  groupedRows: GroupedRow[];
+  readings: ReadonlyArray<{ text: string; score: number }>;
+  /** The shape of the ink in each cell of a row, left to right. Null leaves the
+   *  shape check out, which only the shadow report does, to compare. */
+  shapesOf: ((row: GroupedRow) => SymbolShape[]) | null;
+}
+
+/** Fill the qualifying blank rows of a merged charset from their own readings,
+ *  then check each look-alike by shape (ADR 0097, ADR 0099). */
+export function nameSymbolRows({ lines, classified, groupedRows, readings, shapesOf }: SymbolRowsInput): string[] {
+  const out = [...lines];
+  const used = new Set(out.join('').replaceAll(UNASSIGNED_CHAR, ''));
+  let line = -1;
+  classified.forEach((row, i) => {
+    if (row.kind === 'words') return;
+    line++;
+    const ri = groupedRows[i].readingIndex;
+    if (ri === null || row.kind !== 'unnamed' || out[line] !== row.line) return;
+    if (!symbolRowQualifies(row, groupedRows[i], readings[ri].score)) return;
+    const named = nameSymbolRow(readings[ri].text, groupedRows[i].cells, used);
+    out[line] = shapesOf ? checkSymbolRowShapes(named, shapesOf(groupedRows[i])) : named;
+    for (const ch of out[line]) used.add(ch);
+  });
+  return out;
 }
 
 export type MergedReaderPlan =

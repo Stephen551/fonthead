@@ -52,7 +52,8 @@ import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
-import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRow, symbolRowQualifies, withMemberBands } from '../lib/sheet-reader-plan';
+import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRows, withMemberBands, type GroupedRow } from '../lib/sheet-reader-plan';
+import { measureSymbolCell } from '../lib/symbol-shape';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
 
 const GUESS_CONTRADICTED_ALERT =
@@ -1015,7 +1016,8 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const armed = readArmedCharset();
       // a color sheet with a known layout: force that row count so the overlay
       // shows the right rows too (the gap detector under-counts shadowed rows)
-      const geom = detectGeometry(img, isColor, isColor && armed ? armed.length : 0);
+      const shadowOn = typeof localStorage !== 'undefined' && localStorage.getItem('fh-test-reader-shadow') === '1';
+      const geom = detectGeometry(img, isColor, isColor && armed ? armed.length : 0, shadowOn);
       const cellsPerRow = geom.rows.map((r) => r.cells.length);
       // under-resolved sheet: supersample the trace (auto, unless the user has
       // touched the fine-detail toggle)
@@ -1026,7 +1028,6 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const guessDetail = guessCharsetDetail(cellsPerRow);
       const useArmed = !!(armed && (isColor || armed.length === cellsPerRow.length || armed.some(l => /[^\x00-\x7f]/.test(l))));
       const trust = evaluateGuessTrust(guessDetail.lines, guessDetail.bankGuessed, cellsPerRow);
-      const shadowOn = typeof localStorage !== 'undefined' && localStorage.getItem('fh-test-reader-shadow') === '1';
       if (shadowOn) (window as unknown as { __readerShadow?: unknown }).__readerShadow = undefined;
 
       let activeImg: HTMLImageElement | ImageBitmap = img;
@@ -1054,6 +1055,13 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         });
 
       const detectedBands = geom.rows.map((r) => ({ y0: r.y0, y1: r.y1, cells: r.cells.length }));
+      // The shape of the ink in each cell of one detected row, for the look-alike
+      // symbol check. No ink kept means no shapes, and so no look-alike names.
+      const symbolShapesOf = (row: GroupedRow) => {
+        const found = geom.rows.find((r) => r.y0 === row.y0 && r.y1 === row.y1);
+        const ink = geom.ink;
+        return found && ink ? found.cells.map(([x0, x1]) => measureSymbolCell(ink, x0, found.y0, x1, found.y1)) : [];
+      };
       const cropBandsFor = (grouped: Array<{ y0: number; y1: number; cells: number }>) =>
         grouped.map((gb) => {
           let x0 = Infinity;
@@ -1255,24 +1263,29 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             accentInput = { grouped: groupedRows, classified };
           }
           // Shadow measurement only: fill qualifying symbol rows from their own
-          // reading. Visitors never get this charset.
-          const symbolCharset = [...(basePayload.combinedCharset as string[])];
+          // reading, then check the look-alikes by shape. Visitors never get this
+          // charset. The unchecked one shows what the check removed.
+          const { classified, grouped } = accentInput;
+          const combined = basePayload.combinedCharset as string[];
+          let symbolCharset = combined;
+          let symbolCharsetUnchecked = combined;
+          let symbolShapes: ReturnType<typeof symbolShapesOf>[] = [];
           if (!trust.trusted && basePayload.mergedUse === 'reader') {
             const texts = basePayload.texts as string[];
             const scores = basePayload.scores as number[];
-            const used = new Set(symbolCharset.join('').replaceAll(UNASSIGNED_CHAR, ''));
-            let line = -1;
-            accentInput.classified.forEach((row, i) => {
-              if (row.kind === 'words') return;
-              line++;
-              const groupedRow = accentInput!.grouped[i];
-              const ri = groupedRow.readingIndex;
-              if (ri === null || symbolCharset[line] !== (row.kind === 'unnamed' ? row.line : null)) return;
-              if (!symbolRowQualifies(row, groupedRow, scores[ri])) return;
-              symbolCharset[line] = nameSymbolRow(texts[ri], groupedRow.cells, used);
-              for (const ch of symbolCharset[line]) used.add(ch);
-            });
+            const input = {
+              lines: combined,
+              classified,
+              groupedRows: grouped,
+              readings: texts.map((text, i) => ({ text, score: scores[i] })),
+            };
+            symbolCharset = nameSymbolRows({ ...input, shapesOf: symbolShapesOf });
+            symbolCharsetUnchecked = nameSymbolRows({ ...input, shapesOf: null });
+            symbolShapes = grouped.filter((_, i) => classified[i].kind !== 'words').map(symbolShapesOf);
           }
+          const symbolScores = grouped
+            .filter((_, i) => classified[i].kind !== 'words')
+            .map((g) => (g.readingIndex === null ? null : (basePayload!.scores as number[])[g.readingIndex]));
           const { readAccentRows } = await import('../lib/accent-reader');
           const accent = await readAccentRows(img, geom, accentInput.grouped, accentInput.classified);
           const mergedAccent = mergePlanWithGuess(
@@ -1289,6 +1302,9 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           (window as unknown as { __readerShadow?: unknown }).__readerShadow = {
             ...basePayload,
             symbolCharset,
+            symbolCharsetUnchecked,
+            symbolShapes,
+            symbolScores,
             accentCharset: accent.accentCharset,
             combinedAccentCharset,
             combinedAccentMappingProblems: mappingProblems(combinedAccentCharset),

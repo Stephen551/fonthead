@@ -8,6 +8,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { fixSfntChecksums } from './sfnt';
+import type { SheetInk } from './symbol-shape';
 import { alignGlyphBaselines, type BaselineBounds } from './baseline';
 import { recoverRowExtent, guardRowPadding } from './row-extent';
 import { chooseAutoSpacing, hasStraightUprightStems, type SpacingSample } from './spacing';
@@ -870,6 +871,8 @@ export interface SheetGeometry {
   w: number;
   h: number;
   rows: { y0: number; y1: number; cells: [number, number][] }[];
+  /** The black and white image the cells were found in. Only with keepInk. */
+  ink?: SheetInk;
 }
 
 /** Merge adjacent ink runs separated by a gap that is a strong OUTLIER below the
@@ -942,6 +945,7 @@ export function detectGeometry(
   img: HTMLImageElement | ImageBitmap,
   isColor = false,
   forceRows = 0,
+  keepInk = false,
 ): SheetGeometry {
   const TC = w().TracerCore;
   const rawW = (img as HTMLImageElement).naturalWidth ?? (img as ImageBitmap).width;
@@ -1004,7 +1008,7 @@ export function detectGeometry(
     }
     return { y0, y1, cells };
   });
-  return { w: iw, h: ih, rows };
+  return keepInk ? { w: iw, h: ih, rows, ink: { data: bin.data, w: bin.w, h: bin.h } } : { w: iw, h: ih, rows };
 }
 
 /** Pick a charset template from the detected layout. Common alphabet-sheet
