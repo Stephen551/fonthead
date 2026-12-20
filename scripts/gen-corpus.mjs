@@ -73,6 +73,16 @@ const SYMBOL_TEST_FACES = {
   'symbols-test-serif-italic-times': FACES['serif-italic-times'],
 };
 
+// Second fresh symbol test set (ADR 0099): three faces no other symbols-* sheet
+// uses, with each look-alike pair split across the two rows. Committed before
+// the shape check was run on it.
+const SYMBOL_FRESH_ROWS = [...ROWS.slice(0, 5), ';_"}#.>/!*(=$[\\', ":-'{@,<|?^)+%]&"];
+const SYMBOL_FRESH_FACES = {
+  'symbols-fresh-narrow-arial': FACES['narrow-arial'],
+  'symbols-fresh-marker-inkfree': FACES['marker-inkfree'],
+  'symbols-fresh-condensed-impact': FACES['condensed-impact'],
+};
+
 // Accented tuning sheets: the five standard letter and digit rows followed by
 // four accented Latin rows, spanning serif, script, hand, and mono faces.
 const ACCENT_EXTRA_ROWS = [
@@ -109,6 +119,7 @@ const ACCENT_TEST_FACES = {
 const SYMBOL_SHEETS = Object.fromEntries([
   ...Object.entries(SYMBOL_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_ROWS }]),
   ...Object.entries(SYMBOL_TEST_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_TEST_ROWS }]),
+  ...Object.entries(SYMBOL_FRESH_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_FRESH_ROWS }]),
 ]);
 
 const browser = await chromium.launch();
