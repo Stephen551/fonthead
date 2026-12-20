@@ -331,6 +331,50 @@
       "alert": "Replace each □ with the character shown in that cell."
     },
     {
+      "name": "corpus/symbols-fresh2-mono-courier",
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
+      "correct": 0,
+      "blank": 0,
+      "wrong": 94,
+      "makerRows": 8,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-fresh2-sans-verdana",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 32,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-fresh2-script-segoe",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 32,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-fresh2-serif-cambria",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 32,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
       "name": "corpus/symbols-hand-segoeprint",
       "outcome": "BLANKS",
       "rank": 2,
@@ -497,15 +541,15 @@
     }
   ],
   "totals": {
-    "sheets": 45,
+    "sheets": 49,
     "outcomes": {
       "EXACT": 24,
-      "BLANKS": 15,
-      "WRONG_FLAGGED": 6,
+      "BLANKS": 18,
+      "WRONG_FLAGGED": 7,
       "WRONG_SILENT": 0
     },
-    "correct": 2760,
-    "blank": 649,
-    "wrong": 481
+    "correct": 2946,
+    "blank": 745,
+    "wrong": 575
   }
 }
