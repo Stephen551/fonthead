@@ -21,6 +21,7 @@ import {
   guessCharsetDetail,
   guessCharsetFromRows,
   inspectBuiltFont,
+  retraceSummary,
   type BuiltFontChecks,
   DEFAULT_TRACE,
   TRACE_PRESETS,
@@ -500,6 +501,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       let warn = '';
       let rep: GlyphReport[] = [];
       let variantSheetCount = 0;
+      let retraces: Partial<ReturnType<typeof retraceSummary>> = {};
       const buildSources: File[] = [];
       let buildSupplement: File | undefined;
       let sample = false;
@@ -655,6 +657,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
           sheetRows.push({ label: `Sheet ${sheetRows.length + 1} · accents`, rows: extra.rows });
         }
         const activeSheetCount = sheetRows.length;
+        retraces = retraceSummary(glyphsForBuild);
         setMonoSheets(sheetRows);
         setTraceSummary(`${tracedRows} rows · ${tracedDrawings} drawings · ${activeSheetCount} ${activeSheetCount === 1 ? 'sheet' : 'sheets'}`);
         res = await buildFont(
@@ -704,6 +707,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         woff2: res.woff2?.length ?? 0,
         variants: variantSheetCount,
         supplement: useSupplement,
+        ...retraces,
       };
       // live preview from the built woff2 (fall back to otf); COLR renders in color
       const previewBytes = res.woff2 || res.otf;
@@ -916,6 +920,8 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         ttf: r.result.ttf?.length ?? 0,
         woff2: r.result.woff2?.length ?? 0,
         variants: r.variants,
+        retraced: r.retraced,
+        retracedBy: r.retracedBy,
       };
     } catch (e) {
       // the row rolled back; keep the prior font and say why
@@ -2229,7 +2235,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                 {!publishedId && (
                   <div className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, marginBottom: 14 }}>
                     {(mappingChanged || mappingErrors.length > 0) && <p role="alert" style={{ color: 'var(--signal)' }}>Check the charset rows and rebuild before publishing.</p>}
-                    {fontChecks && fontChecks.missing.length > 0 && <p role="alert" style={{ color: 'var(--signal)' }}>These mapped characters did not build: {fontChecks.missing.join(' ')}. Check their rows or remove them from the mapping and rebuild.</p>}
+                    {fontChecks && fontChecks.missing.length > 0 && <p role="alert" style={{ color: 'var(--signal)' }}>These characters came out empty: {fontChecks.missing.join(' ')}. They may be too faint on your sheet, or your list may have more characters than that row. Make them darker and upload again, or take them out of the list and build again.</p>}
                     {fontChecks && fontChecks.spacing.length > 0 && <div role="alert" style={{ color: 'var(--signal)' }}>
                       <p>Spacing needs attention for {fontChecks.spacing.join(' ')}. Some letters extend far beyond the space given to them and may overlap.</p>
                       <button className="fh-btn fh-btn--ghost" disabled={editBusy || rowBusy !== null} onClick={() => {

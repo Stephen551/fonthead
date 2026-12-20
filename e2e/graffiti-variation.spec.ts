@@ -181,10 +181,10 @@ test('an empty trace keeps its preview slot and character label', async ({ page 
   await page.evaluate(() => {
     const tracer = (window as any).TracerCore;
     const trace = tracer.traceCellBitmap;
-    let first = true;
+    let empty = 3;
     tracer.traceCellBitmap = function (...args: unknown[]) {
-      // Model the real engine returning no contours for the first cell.
-      if (first) { first = false; return Promise.resolve('<svg></svg>'); }
+      // Model the real engine returning nothing on every try for the first cell.
+      if (empty > 0) { empty--; return Promise.resolve('<svg></svg>'); }
       return trace.apply(this, args);
     };
   });
