@@ -298,6 +298,39 @@
       "alert": ""
     },
     {
+      "name": "corpus/symbols-fresh-condensed-impact",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-fresh-marker-inkfree",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/symbols-fresh-narrow-arial",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 30,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
       "name": "corpus/symbols-hand-segoeprint",
       "outcome": "BLANKS",
       "rank": 2,
@@ -464,15 +497,15 @@
     }
   ],
   "totals": {
-    "sheets": 42,
+    "sheets": 45,
     "outcomes": {
       "EXACT": 24,
-      "BLANKS": 12,
+      "BLANKS": 15,
       "WRONG_FLAGGED": 6,
       "WRONG_SILENT": 0
     },
-    "correct": 2574,
-    "blank": 559,
+    "correct": 2760,
+    "blank": 649,
     "wrong": 481
   }
 }
