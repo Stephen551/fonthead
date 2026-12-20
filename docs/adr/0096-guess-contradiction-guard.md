@@ -73,3 +73,7 @@ Zero `EXACT` or `BLANKS` sheets triggered the guard.
 - `e2e/guess-guard.spec.ts`: 4 passed (`accents-test-light-segoe-y` pauses with enabled button and builds on click; `mono-consolas` builds with no alert; `black-script` builds with no alert; blocked `/reader/` matches `master` with no alert).
 - `npm run score:charset -- --check` against `master` baseline passed (`exit 0`, 3 improved, 0 worse) before updating `e2e-corpus/charset-baseline.json`.
 - `npm test`, `npm run check` (`0 errors`, `0 warnings`), and `npm run build` all pass; `src/middleware.ts` is unchanged.
+
+## Follow up
+
+- `e2e-corpus/corpus.spec.ts` now presses build for the three listed `accents-test-*-y` sheets and prints their measurements without applying the typographic gates. `accents-test-light-segoe-y` never passed the rhythm gate (165 against a limit of 130 since it was added in pull request 21); once this guard held the sheet on upload, the test timed out before measuring it, which hid that.
