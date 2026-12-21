@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import { mappingProblems, UNASSIGNED_CHAR } from '../src/lib/maker-checks';
-import { checkSymbolShape, isLookAlike, lookAlikeMeasure, type SymbolShape } from '../src/lib/symbol-shape';
+import { checkSymbolShape, GUARDED_SYMBOLS, isGuarded, type SymbolShape } from '../src/lib/symbol-shape';
 
 const ROOT = process.cwd();
 const FIXTURES_DIR = join(ROOT, 'e2e', 'fixtures');
@@ -45,11 +45,12 @@ const PRIVATE_SYMBOLS_TEST = new Set(
     : [],
 );
 
-type SymbolSet = 'tuning' | 'test' | 'fresh' | 'other';
+type SymbolSet = 'tuning' | 'test' | 'fresh' | 'fresh2' | 'other';
 
 function symbolSetOf(name: string): SymbolSet {
   if (name.startsWith('corpus/symbols-test-') || PRIVATE_SYMBOLS_TEST.has(name)) return 'test';
   if (name.startsWith('corpus/symbols-fresh-')) return 'fresh';
+  if (name.startsWith('corpus/symbols-fresh2-')) return 'fresh2';
   return name.startsWith('corpus/symbols-') ? 'tuning' : 'other';
 }
 
@@ -405,6 +406,7 @@ interface ReaderShadowPayload {
   symbolCharset?: string[];
   symbolCharsetUnchecked?: string[];
   symbolShapes?: SymbolShape[][];
+  symbolTallEnough?: boolean[];
   symbolScores?: Array<number | null>;
   accentCharset?: string[];
   combinedAccentCharset?: string[];
@@ -441,6 +443,7 @@ interface ShadowSheetEntry {
   symbolsWith: AccentCellCounts;
   wrongSymbolCells: WrongSymbolCell[];
   removedSymbolCells: RemovedSymbolCell[];
+  guardedSymbolCells: GuardedSymbolCell[];
   scores: number[];
   kinds: Array<'known' | 'words' | 'unnamed'>;
   texts: string[];
@@ -554,8 +557,22 @@ interface RemovedSymbolCell {
   expected: string;
   named: string;
   verdict: string;
-  measure: number | null;
+  tallEnough: boolean | null;
+  shape: SymbolShape | null;
   rowScore: number | null;
+}
+
+/** A cell whose truth character is in the guarded set (ADR 0100). */
+interface GuardedSymbolCell {
+  sheet: string;
+  row: number;
+  col: number;
+  expected: string;
+  /** What the symbol rule alone named, and what is left after the check. */
+  named: string;
+  given: string;
+  tallEnough: boolean | null;
+  shape: SymbolShape | null;
 }
 
 /** Score the truth rows made only of punctuation and symbols, cell by cell. */
@@ -566,6 +583,7 @@ function scoreSymbolRows(
   withRule: string[],
   truthCharRows: string[],
   shapes: SymbolShape[][],
+  tallEnough: boolean[],
   rowScores: Array<number | null>,
 ): {
   without: AccentCellCounts;
@@ -573,6 +591,7 @@ function scoreSymbolRows(
   with: AccentCellCounts;
   wrong: WrongSymbolCell[];
   removed: RemovedSymbolCell[];
+  guarded: GuardedSymbolCell[];
 } {
   const rows = truthCharRows.flatMap((line, r) => (/[\p{L}\p{N}]/u.test(line) ? [] : [r]));
   const without: AccentCellCounts = { rows: rows.length, correct: 0, blank: 0, wrong: 0 };
@@ -580,6 +599,7 @@ function scoreSymbolRows(
   const uncheckedCounts: AccentCellCounts = { rows: rows.length, correct: 0, blank: 0, wrong: 0 };
   const wrong: WrongSymbolCell[] = [];
   const removed: RemovedSymbolCell[] = [];
+  const guarded: GuardedSymbolCell[] = [];
   const verdict = (given: string | undefined, expected: string | undefined) =>
     given === expected ? 'correct' : given === UNASSIGNED_CHAR && expected !== undefined ? 'blank' : 'wrong';
 
@@ -601,6 +621,7 @@ function scoreSymbolRows(
       if (m) uncheckedCounts[m]++;
       if (a) withCounts[a]++;
       const shape = shapes[r]?.[i] ?? null;
+      const tall = tallEnough[r] ?? null;
       if (after[i] === UNASSIGNED_CHAR && mid[i] && mid[i] !== UNASSIGNED_CHAR) {
         removed.push({
           sheet: name,
@@ -608,9 +629,27 @@ function scoreSymbolRows(
           col: i + 1,
           expected: truth[i] ?? '<none>',
           named: mid[i],
-          verdict: shape && isLookAlike(mid[i]) ? checkSymbolShape(mid[i], shape) : 'no shape',
-          measure: shape ? lookAlikeMeasure(mid[i], shape) : null,
+          verdict:
+            mid[i] === '.' || mid[i] === ','
+              ? 'pair rule'
+              : shape && isGuarded(mid[i])
+                ? checkSymbolShape(mid[i], shape, !!tall)
+                : 'no shape',
+          tallEnough: tall,
+          shape,
           rowScore,
+        });
+      }
+      if (truth[i] !== undefined && isGuarded(truth[i])) {
+        guarded.push({
+          sheet: name,
+          row: r + 1,
+          col: i + 1,
+          expected: truth[i],
+          named: mid[i] ?? '<missing>',
+          given: after[i] ?? '<missing>',
+          tallEnough: tall,
+          shape,
         });
       }
       if (a === 'wrong') {
@@ -628,12 +667,12 @@ function scoreSymbolRows(
       }
     }
   }
-  return { without, unchecked: uncheckedCounts, with: withCounts, wrong, removed };
+  return { without, unchecked: uncheckedCounts, with: withCounts, wrong, removed, guarded };
 }
 
 function formatSymbolReport(entries: ShadowSheetEntry[]): string[] {
   const lines: string[] = ['', 'SYMBOLS (right/blank/wrong, without the symbol row rule -> rule alone -> rule and shape check)'];
-  for (const set of ['tuning', 'test', 'fresh', 'other'] as const) {
+  for (const set of ['tuning', 'test', 'fresh', 'fresh2', 'other'] as const) {
     const list = entries.filter((e) => symbolSetOf(e.name) === set && e.symbolsWith.rows > 0);
     if (list.length === 0) continue;
     const before = sumAccentCounts(list.map((e) => e.symbolsWithout));
@@ -649,11 +688,28 @@ function formatSymbolReport(entries: ShadowSheetEntry[]): string[] {
       );
     }
     const removed = list.flatMap((e) => e.removedSymbolCells);
-    lines.push(`REMOVED BY THE SHAPE CHECK — ${set.toUpperCase()} (${removed.length}):`);
+    const rightRemoved = removed.filter((c) => c.named === c.expected).length;
+    lines.push(`REMOVED BY THE SHAPE CHECK — ${set.toUpperCase()} (${removed.length}, of which right before: ${rightRemoved}):`);
     if (removed.length === 0) lines.push('  (none)');
     for (const c of removed) {
       lines.push(
-        `  ${c.sheet} row=${c.row} col=${c.col} expected=${c.expected} named=${c.named} ${c.verdict} measure=${c.measure?.toFixed(2) ?? '-'} rowScore=${c.rowScore?.toFixed(3) ?? '-'}`,
+        `  ${c.sheet} row=${c.row} col=${c.col} expected=${c.expected} named=${c.named} ${c.verdict} tall=${c.tallEnough ?? '-'} rowScore=${c.rowScore?.toFixed(3) ?? '-'} ${formatShape(c.shape)}`,
+      );
+    }
+    const guardedCells = list.flatMap((e) => e.guardedSymbolCells);
+    lines.push(`GUARDED CHARACTERS — ${set.toUpperCase()} (on the sheets / named by the rule / kept / blanked / wrong):`);
+    for (const ch of Array.from(GUARDED_SYMBOLS)) {
+      const cells = guardedCells.filter((c) => c.expected === ch);
+      if (cells.length === 0) continue;
+      const named = cells.filter((c) => c.named !== UNASSIGNED_CHAR && !c.named.startsWith('<')).length;
+      const kept = cells.filter((c) => c.given === ch).length;
+      const blanked = cells.filter((c) => c.given === UNASSIGNED_CHAR).length;
+      lines.push(`  ${ch}  ${cells.length} / ${named} / ${kept} / ${blanked} / ${cells.length - kept - blanked}`);
+    }
+    lines.push(`GUARDED CELLS — ${set.toUpperCase()} (expected, named by the rule -> given, measurements):`);
+    for (const c of guardedCells) {
+      lines.push(
+        `  ${c.sheet} row=${c.row} col=${c.col} ${c.expected} ${c.named}->${c.given} tall=${c.tallEnough ?? '-'} ${formatShape(c.shape)}`,
       );
     }
     const wrong = list.flatMap((e) => e.wrongSymbolCells);
@@ -661,12 +717,22 @@ function formatSymbolReport(entries: ShadowSheetEntry[]): string[] {
     if (wrong.length === 0) lines.push('  (none)');
     for (const w of wrong) {
       lines.push(
-        `  ${w.sheet} row=${w.row} col=${w.col} expected=${w.expected} got=${w.given} without=${w.without} rowScore=${w.rowScore?.toFixed(3) ?? '-'} shape=${w.shape ? JSON.stringify(w.shape) : '-'}` +
+        `  ${w.sheet} row=${w.row} col=${w.col} expected=${w.expected} got=${w.given} without=${w.without} rowScore=${w.rowScore?.toFixed(3) ?? '-'} ${formatShape(w.shape)}` +
           (w.wrongWithout ? ' (also wrong without the rule)' : ''),
       );
     }
   }
   return lines;
+}
+
+/** Measurements of one cell, rounded for the report. */
+function formatShape(shape: SymbolShape | null): string {
+  if (!shape) return 'shape=-';
+  const r2 = (n: number | undefined) => (n === undefined ? '-' : n.toFixed(2));
+  return (
+    `stacked=[${shape.stacked.join(',')}] side=${shape.sideBySide} w=${shape.width} h=${shape.height} ` +
+    `slant=${r2(shape.slant)} top=${r2(shape.top)} bottom=${r2(shape.bottom)}`
+  );
 }
 
 function sumAccentCounts(counts: AccentCellCounts[]): AccentCellCounts {
@@ -828,6 +894,7 @@ const allEntries = [...committedEntries, ...privateEntries].filter((e) => {
   if (activeFilters.has('symbols-tuning') && symbolSetOf(e.name) === 'tuning') return true;
   if (activeFilters.has('symbols-test') && symbolSetOf(e.name) === 'test') return true;
   if (activeFilters.has('symbols-fresh') && symbolSetOf(e.name) === 'fresh') return true;
+  if (activeFilters.has('symbols-fresh2') && symbolSetOf(e.name) === 'fresh2') return true;
   return false;
 });
 
@@ -935,6 +1002,7 @@ test.describe.serial('charset naming scoreboard', () => {
           shadow?.symbolCharset ?? combinedRows,
           truthCharRows,
           shadow?.symbolShapes ?? [],
+          shadow?.symbolTallEnough ?? [],
           shadow?.symbolScores ?? [],
         );
 
@@ -958,6 +1026,7 @@ test.describe.serial('charset naming scoreboard', () => {
           symbolsWith: symbols.with,
           wrongSymbolCells: symbols.wrong,
           removedSymbolCells: symbols.removed,
+          guardedSymbolCells: symbols.guarded,
           scores: shadow?.scores ?? [],
           kinds: shadow?.kinds ?? [],
           texts: shadow?.texts ?? [],

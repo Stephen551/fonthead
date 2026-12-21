@@ -15,17 +15,18 @@ const freshTest = args.includes('--fresh-test');
 const symbolsTuning = args.includes('--symbols-tuning');
 const symbolsTest = args.includes('--symbols-test');
 const symbolsFresh = args.includes('--symbols-fresh');
-const knownFlags = new Set(['--check', '--reader', '--tuning', '--regression', '--fresh-test', '--symbols-tuning', '--symbols-test', '--symbols-fresh']);
+const symbolsFresh2 = args.includes('--symbols-fresh2');
+const knownFlags = new Set(['--check', '--reader', '--tuning', '--regression', '--fresh-test', '--symbols-tuning', '--symbols-test', '--symbols-fresh', '--symbols-fresh2']);
 const unknown = args.filter((a) => !knownFlags.has(a));
 if (unknown.length > 0) {
-  console.error(`Unknown argument(s): ${unknown.join(' ')}. Supported: --check, --reader, --tuning, --regression, --fresh-test, --symbols-tuning, --symbols-test, --symbols-fresh`);
+  console.error(`Unknown argument(s): ${unknown.join(' ')}. Supported: --check, --reader, --tuning, --regression, --fresh-test, --symbols-tuning, --symbols-test, --symbols-fresh, --symbols-fresh2`);
   process.exit(2);
 }
 if (check && reader) {
   console.error('Cannot combine --check and --reader.');
   process.exit(2);
 }
-const filterFlags = [tuning ? 'tuning' : '', regression ? 'regression' : '', freshTest ? 'fresh-test' : '', symbolsTuning ? 'symbols-tuning' : '', symbolsTest ? 'symbols-test' : '', symbolsFresh ? 'symbols-fresh' : ''].filter(Boolean);
+const filterFlags = [tuning ? 'tuning' : '', regression ? 'regression' : '', freshTest ? 'fresh-test' : '', symbolsTuning ? 'symbols-tuning' : '', symbolsTest ? 'symbols-test' : '', symbolsFresh ? 'symbols-fresh' : '', symbolsFresh2 ? 'symbols-fresh2' : ''].filter(Boolean);
 if (filterFlags.length > 0 && !reader) {
   console.error('Filter flags can only be used with --reader.');
   process.exit(2);

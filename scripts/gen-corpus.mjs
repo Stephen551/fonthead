@@ -28,6 +28,9 @@ const FACES = {
   'narrow-arial': { family: 'Arial Narrow' },
   'mono-consolas': { family: 'Consolas' },
   'light-segoe': { family: 'Segoe UI Light', weight: 300 },
+  'sans-verdana': { family: 'Verdana' },
+  'mono-courier': { family: 'Courier New' },
+  'serif-cambria': { family: 'Cambria' },
 };
 
 const ROWS = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789', ".,!?:;'-&@#"];
@@ -83,6 +86,17 @@ const SYMBOL_FRESH_FACES = {
   'symbols-fresh-condensed-impact': FACES['condensed-impact'],
 };
 
+// Fresh symbol test set 2 (ADR 0100): all 32 ASCII symbols, including ` and ~,
+// in an order fixed by the owner so it is not chosen to suit the rules.
+// Committed before the guarded set was run on it.
+const SYMBOL_FRESH2_ROWS = [...ROWS.slice(0, 5), "|?.)#;_{'+>\\&[~$", ',(!:-@/"}*`<]=^%'];
+const SYMBOL_FRESH2_FACES = {
+  'symbols-fresh2-script-segoe': FACES['script-segoe'],
+  'symbols-fresh2-sans-verdana': FACES['sans-verdana'],
+  'symbols-fresh2-mono-courier': FACES['mono-courier'],
+  'symbols-fresh2-serif-cambria': FACES['serif-cambria'],
+};
+
 // Accented tuning sheets: the five standard letter and digit rows followed by
 // four accented Latin rows, spanning serif, script, hand, and mono faces.
 const ACCENT_EXTRA_ROWS = [
@@ -120,6 +134,7 @@ const SYMBOL_SHEETS = Object.fromEntries([
   ...Object.entries(SYMBOL_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_ROWS }]),
   ...Object.entries(SYMBOL_TEST_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_TEST_ROWS }]),
   ...Object.entries(SYMBOL_FRESH_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_FRESH_ROWS }]),
+  ...Object.entries(SYMBOL_FRESH2_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_FRESH2_ROWS }]),
 ]);
 
 const browser = await chromium.launch();
