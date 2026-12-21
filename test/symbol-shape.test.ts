@@ -413,3 +413,98 @@ describe('the guarded set on whole rows', () => {
     });
   });
 });
+
+describe('the two conditions from ADR 0101', () => {
+  /** One blob of the given size and place in the row, with slant and fill. */
+  const blob = (width: number, height: number, top: number, bottom: number, slant: number, fill?: number): SymbolShape => ({
+    stacked: [height],
+    sideBySide: 1,
+    width,
+    height,
+    slant,
+    top,
+    bottom,
+    ...(fill === undefined ? {} : { fill }),
+  });
+
+  it('- needs ink fill of at least 0.7', () => {
+    expect(checkSymbolShape('-', blob(100, 20, 0.45, 0.55, 0, 0.7), true)).toBe('agrees');
+    expect(checkSymbolShape('-', blob(100, 20, 0.45, 0.55, 0, 1), true)).toBe('agrees');
+    expect(checkSymbolShape('-', blob(100, 20, 0.45, 0.55, 0, 0.69), true)).toBe('disagrees');
+  });
+
+  it("' needs slant of at least -0.15", () => {
+    expect(checkSymbolShape("'", blob(10, 30, 0.1, 0.35, -0.15), true)).toBe('agrees');
+    expect(checkSymbolShape("'", blob(10, 30, 0.1, 0.35, 0.28), true)).toBe('agrees');
+    expect(checkSymbolShape("'", blob(10, 30, 0.1, 0.35, -0.16), true)).toBe('disagrees');
+  });
+
+  it("' needs height over width of at least 1.3", () => {
+    expect(checkSymbolShape("'", blob(100, 130, 0.1, 0.35, 0), true)).toBe('agrees');
+    expect(checkSymbolShape("'", blob(100, 129, 0.1, 0.35, 0), true)).toBe('disagrees');
+  });
+
+  it("cannot tell ' without a slant", () => {
+    const { slant: _unused, ...noSlant } = blob(10, 30, 0.1, 0.35, 0);
+    expect(checkSymbolShape("'", noSlant, true)).toBe('cannot tell');
+  });
+
+  it('blanks the first hole in ADR 0100: named -, one flat centred blob, ink fill 0.55', () => {
+    const tilde = blob(67, 25, 0.38, 0.59, -0.07, 0.55);
+    expect(checkSymbolShape('-', { ...tilde, fill: 1 }, true)).toBe('agrees');
+    expect(checkSymbolRowShapes('-', [tilde], true)).toBe(UNASSIGNED_CHAR);
+  });
+
+  it("blanks the second hole in ADR 0100: named ', one blob high in the row, slant -0.42, height over width 0.9", () => {
+    const backtick = blob(30, 27, 0.0, 0.25, -0.42);
+    expect(checkSymbolShape("'", { ...backtick, slant: 0, height: 60, stacked: [60] }, true)).toBe('agrees');
+    expect(checkSymbolRowShapes("'", [backtick], true)).toBe(UNASSIGNED_CHAR);
+  });
+
+  it('measureGuardedCell gives ink fill: ink pixels over the area of the ink box', () => {
+    const inkOf = (rows: string[]) => {
+      const w = rows[0].length;
+      const data = new Uint8ClampedArray(w * rows.length * 4).fill(255);
+      rows.forEach((row, y) => Array.from(row).forEach((c, x) => c === '#' && data.fill(0, (y * w + x) * 4, (y * w + x) * 4 + 3)));
+      return { data, w, h: rows.length };
+    };
+    const bar = measureGuardedCell(inkOf(['......', '.####.', '.####.', '......']), 0, 0, 6, 4);
+    expect(bar).toMatchObject({ width: 4, height: 2, fill: 1 });
+    const slash = measureGuardedCell(inkOf(['.....', '...#.', '..#..', '.#...', '.....']), 0, 0, 5, 5);
+    expect(slash.fill).toBe(3 / 9);
+    const wave = measureGuardedCell(inkOf(['.##...', '#..#.#', '....#.']), 0, 0, 6, 3);
+    expect(wave.fill).toBe(6 / 18);
+    for (const cell of [bar, slash, wave]) {
+      expect(cell.top).toBeDefined();
+      expect(cell.bottom).toBeDefined();
+      expect(cell.fill).toBeDefined();
+    }
+  });
+
+  it('always gives a real measured cell with ink a fill value, with top and bottom', () => {
+    // Every cell measureGuardedCell measures from ink gets fill. Only shapes
+    // built by hand in these tests can lack it.
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let n = 0; n < 200; n++) {
+      const w = 1 + Math.floor(next() * 12);
+      const h = 1 + Math.floor(next() * 12);
+      const density = next();
+      const data = new Uint8ClampedArray(w * h * 4).fill(255);
+      let inked = 0;
+      for (let p = 0; p < w * h; p++) {
+        if (next() < density) {
+          data.fill(0, p * 4, p * 4 + 3);
+          inked++;
+        }
+      }
+      const cell = measureGuardedCell({ data, w, h }, 0, 0, w, h);
+      if (inked === 0) continue;
+      expect(cell.fill).toBeGreaterThan(0);
+      expect(cell.fill).toBeLessThanOrEqual(1);
+      expect(cell.fill).toBe(inked / (cell.width * cell.height));
+      expect(cell.top).toBeDefined();
+      expect(cell.bottom).toBeDefined();
+    }
+  });
+});

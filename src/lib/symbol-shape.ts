@@ -1,4 +1,4 @@
-// Shape check for guarded symbols (ADR 0099, ADR 0100). Thin strokes and dots
+// Shape check for guarded symbols (ADR 0099, ADR 0100, ADR 0101). Thin strokes and dots
 // are the marks the sheet reader mixes up, and a wrong one passes every other
 // check. So a guarded character keeps its name only when the ink in its cell
 // confirms it. The check only removes names. It never supplies one, and it
@@ -26,6 +26,8 @@ export interface SymbolShape {
    *  top of the band and 1 at the bottom. */
   top?: number;
   bottom?: number;
+  /** Ink pixels in the ink box divided by the area of the ink box. */
+  fill?: number;
 }
 
 export type ShapeVerdict = 'agrees' | 'disagrees' | 'cannot tell';
@@ -53,10 +55,16 @@ export const COLON_MAX_RATIO = 1.15;
 export const SEMICOLON_MIN_RATIO = 1.25;
 // ' and ": bottom of the ink at most this far down the row.
 export const QUOTE_MAX_BOTTOM = 0.5;
+// ': slant at least this, and height over width at least this, so that a ` is
+// not kept as ' (ADR 0101).
+export const QUOTE_MIN_SLANT = -0.15;
+export const QUOTE_MIN_HEIGHT_RATIO = 1.3;
 // -: height over width at most this, centre between these.
 export const HYPHEN_MAX_HEIGHT_RATIO = 0.7;
 export const HYPHEN_MIN_CENTRE = 0.35;
 export const HYPHEN_MAX_CENTRE = 0.65;
+// -: ink fill at least this, so that a ~ is not kept as - (ADR 0101).
+export const HYPHEN_MIN_FILL = 0.7;
 // _: height over width at most this, centre at least this.
 export const UNDERSCORE_MAX_HEIGHT_RATIO = 0.25;
 export const UNDERSCORE_MIN_CENTRE = 0.68;
@@ -101,8 +109,14 @@ export function checkSymbolShape(ch: string, shape: SymbolShape, tallEnough = fa
     case ';':
       return allOf(twoStacked(shape) && shape.stacked[1] / shape.stacked[0] >= SEMICOLON_MIN_RATIO);
     case "'":
-      if (!positioned) return 'cannot tell';
-      return allOf(oneBlob(shape), shape.sideBySide === 1, bottom! <= QUOTE_MAX_BOTTOM);
+      if (!positioned || slant === undefined) return 'cannot tell';
+      return allOf(
+        oneBlob(shape),
+        shape.sideBySide === 1,
+        bottom! <= QUOTE_MAX_BOTTOM,
+        slant >= QUOTE_MIN_SLANT,
+        shape.height / shape.width >= QUOTE_MIN_HEIGHT_RATIO,
+      );
     case '"':
       if (!positioned) return 'cannot tell';
       return allOf(shape.sideBySide === 2, bottom! <= QUOTE_MAX_BOTTOM);
@@ -112,6 +126,9 @@ export function checkSymbolShape(ch: string, shape: SymbolShape, tallEnough = fa
         oneBlob(shape),
         shape.height / shape.width <= HYPHEN_MAX_HEIGHT_RATIO,
         centre >= HYPHEN_MIN_CENTRE && centre <= HYPHEN_MAX_CENTRE,
+        // measureGuardedCell always gives fill with top and bottom. A shape built
+        // without it is checked on the other conditions only.
+        shape.fill === undefined || shape.fill >= HYPHEN_MIN_FILL,
       );
     case '_':
       if (!positioned) return 'cannot tell';
@@ -183,9 +200,10 @@ export function measureSymbolCell(ink: SheetInk, x0: number, y0: number, x1: num
   };
 }
 
-/** measureSymbolCell plus slant and place in the row, for the guarded set. The
+/** measureSymbolCell plus slant, place in the row and ink fill, for the guarded set. The
  *  cell's rows y0 up to y1 must be the detected row band, since top and bottom
- *  are shares of it. A cell with no ink gets no slant, top or bottom. */
+ *  are shares of it. A cell with no ink gets no slant, top, bottom or fill.
+ *  Every cell with ink gets all four. */
 export function measureGuardedCell(ink: SheetInk, x0: number, y0: number, x1: number, y1: number): SymbolShape {
   const base = measureSymbolCell(ink, x0, y0, x1, y1);
   if (base.height === 0 || base.width === 0) return base;
@@ -194,6 +212,8 @@ export function measureGuardedCell(ink: SheetInk, x0: number, y0: number, x1: nu
     for (let x = x0; x < x1; x++) if (isInk(x, y)) return true;
     return false;
   };
+  let inked = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (isInk(x, y)) inked++;
   let first = y0;
   while (!rowHasInk(first)) first++;
   let last = y1 - 1;
@@ -222,5 +242,6 @@ export function measureGuardedCell(ink: SheetInk, x0: number, y0: number, x1: nu
     slant: (topMean - bottomMean) / base.width,
     top: (first - y0) / band,
     bottom: (last + 1 - y0) / band,
+    fill: inked / (base.width * base.height),
   };
 }

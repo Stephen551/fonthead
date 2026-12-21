@@ -45,12 +45,13 @@ const PRIVATE_SYMBOLS_TEST = new Set(
     : [],
 );
 
-type SymbolSet = 'tuning' | 'test' | 'fresh' | 'fresh2' | 'other';
+type SymbolSet = 'tuning' | 'test' | 'fresh' | 'fresh2' | 'fresh3' | 'other';
 
 function symbolSetOf(name: string): SymbolSet {
   if (name.startsWith('corpus/symbols-test-') || PRIVATE_SYMBOLS_TEST.has(name)) return 'test';
   if (name.startsWith('corpus/symbols-fresh-')) return 'fresh';
   if (name.startsWith('corpus/symbols-fresh2-')) return 'fresh2';
+  if (name.startsWith('corpus/symbols-fresh3-')) return 'fresh3';
   return name.startsWith('corpus/symbols-') ? 'tuning' : 'other';
 }
 
@@ -444,6 +445,8 @@ interface ShadowSheetEntry {
   wrongSymbolCells: WrongSymbolCell[];
   removedSymbolCells: RemovedSymbolCell[];
   guardedSymbolCells: GuardedSymbolCell[];
+  ruleWrongNames: RuleWrongName[];
+  ruleNamed: RuleNamedCounts;
   scores: number[];
   kinds: Array<'known' | 'words' | 'unnamed'>;
   texts: string[];
@@ -562,6 +565,32 @@ interface RemovedSymbolCell {
   rowScore: number | null;
 }
 
+/** A cell the symbol rule with the shape check gave a character that is not
+ *  the truth character for the drawing in that cell (ADR 0101). On a row
+ *  mismatch sheet every cell the rule named counts. */
+interface RuleWrongName {
+  sheet: string;
+  row: number;
+  col: number;
+  expected: string;
+  given: string;
+  rowScore: number | null;
+  shape: SymbolShape | null;
+}
+
+/** What the symbol rule named on one sheet, counted on the maker's own lines,
+ *  so it can be counted on a row mismatch sheet too. */
+interface RuleNamedCounts {
+  /** Cells the rule alone named, and cells left named after the shape check. */
+  unchecked: number;
+  checked: number;
+  /** Of the checked ones, cells that are the truth character. */
+  right: number;
+  rowMismatch: boolean;
+  makerRows: number;
+  truthRows: number;
+}
+
 /** A cell whose truth character is in the guarded set (ADR 0100). */
 interface GuardedSymbolCell {
   sheet: string;
@@ -592,6 +621,8 @@ function scoreSymbolRows(
   wrong: WrongSymbolCell[];
   removed: RemovedSymbolCell[];
   guarded: GuardedSymbolCell[];
+  ruleWrong: RuleWrongName[];
+  ruleNamed: RuleNamedCounts;
 } {
   const rows = truthCharRows.flatMap((line, r) => (/[\p{L}\p{N}]/u.test(line) ? [] : [r]));
   const without: AccentCellCounts = { rows: rows.length, correct: 0, blank: 0, wrong: 0 };
@@ -667,12 +698,33 @@ function scoreSymbolRows(
       }
     }
   }
-  return { without, unchecked: uncheckedCounts, with: withCounts, wrong, removed, guarded };
+  // Cells the rule named: a character where the lines without the rule have
+  // none. Counted on the maker's lines, so a row mismatch sheet is counted too.
+  const rowMismatch = withRule.length !== truthCharRows.length;
+  const isName = (ch: string | undefined) => !!ch && ch !== UNASSIGNED_CHAR;
+  const ruleWrong: RuleWrongName[] = [];
+  const ruleNamed: RuleNamedCounts = { unchecked: 0, checked: 0, right: 0, rowMismatch, makerRows: withRule.length, truthRows: truthCharRows.length };
+  withRule.forEach((line, l) => {
+    const base = Array.from(withoutRule[l] ?? '');
+    const mid = Array.from(unchecked[l] ?? '');
+    Array.from(line).forEach((ch, i) => {
+      if (isName(mid[i]) && mid[i] !== base[i]) ruleNamed.unchecked++;
+      if (!isName(ch) || ch === base[i]) return;
+      ruleNamed.checked++;
+      const expected = rowMismatch ? `<row-mismatch:${withRule.length}vs${truthCharRows.length}>` : (Array.from(truthCharRows[l] ?? '')[i] ?? '<none>');
+      if (!rowMismatch && ch === expected) {
+        ruleNamed.right++;
+        return;
+      }
+      ruleWrong.push({ sheet: name, row: l + 1, col: i + 1, expected, given: ch, rowScore: rowScores[l] ?? null, shape: shapes[l]?.[i] ?? null });
+    });
+  });
+  return { without, unchecked: uncheckedCounts, with: withCounts, wrong, removed, guarded, ruleWrong, ruleNamed };
 }
 
 function formatSymbolReport(entries: ShadowSheetEntry[]): string[] {
   const lines: string[] = ['', 'SYMBOLS (right/blank/wrong, without the symbol row rule -> rule alone -> rule and shape check)'];
-  for (const set of ['tuning', 'test', 'fresh', 'fresh2', 'other'] as const) {
+  for (const set of ['tuning', 'test', 'fresh', 'fresh2', 'fresh3', 'other'] as const) {
     const list = entries.filter((e) => symbolSetOf(e.name) === set && e.symbolsWith.rows > 0);
     if (list.length === 0) continue;
     const before = sumAccentCounts(list.map((e) => e.symbolsWithout));
@@ -712,6 +764,30 @@ function formatSymbolReport(entries: ShadowSheetEntry[]): string[] {
         `  ${c.sheet} row=${c.row} col=${c.col} ${c.expected} ${c.named}->${c.given} tall=${c.tallEnough ?? '-'} ${formatShape(c.shape)}`,
       );
     }
+    const named = list.map((e) => e.ruleNamed);
+    const ruleWrong = list.flatMap((e) => e.ruleWrongNames);
+    lines.push(
+      `NAMED BY THE SYMBOL RULE — ${set.toUpperCase()}: rule alone ${named.reduce((n, c) => n + c.unchecked, 0)}, ` +
+        `with the shape check ${named.reduce((n, c) => n + c.checked, 0)} (right ${named.reduce((n, c) => n + c.right, 0)}, wrong names ${ruleWrong.length})`,
+    );
+    for (const e of list) {
+      const c = e.ruleNamed;
+      lines.push(`  ${e.name}: rule alone ${c.unchecked}, with the check ${c.checked}, right ${c.right}, wrong names ${e.ruleWrongNames.length}`);
+    }
+    const mismatched = list.filter((e) => e.ruleNamed.rowMismatch);
+    lines.push(`ROW MISMATCH SHEETS — ${set.toUpperCase()} (${mismatched.length}; maker rows / truth rows / cells named by the rule alone / with the check):`);
+    if (mismatched.length === 0) lines.push('  (none)');
+    for (const e of mismatched) {
+      const c = e.ruleNamed;
+      lines.push(`  ${e.name}: ${c.makerRows} / ${c.truthRows} / ${c.unchecked} / ${c.checked}`);
+    }
+    lines.push(`WRONG NAMES FROM THE SYMBOL RULE — ${set.toUpperCase()} (${ruleWrong.length}):`);
+    if (ruleWrong.length === 0) lines.push('  (none)');
+    for (const w of ruleWrong) {
+      lines.push(
+        `  ${w.sheet} row=${w.row} col=${w.col} expected=${w.expected} given=${w.given} rowScore=${w.rowScore?.toFixed(3) ?? '-'} ${formatShape(w.shape)}`,
+      );
+    }
     const wrong = list.flatMap((e) => e.wrongSymbolCells);
     lines.push(`WRONG SYMBOL CELLS — ${set.toUpperCase()} (${wrong.length}):`);
     if (wrong.length === 0) lines.push('  (none)');
@@ -731,7 +807,7 @@ function formatShape(shape: SymbolShape | null): string {
   const r2 = (n: number | undefined) => (n === undefined ? '-' : n.toFixed(2));
   return (
     `stacked=[${shape.stacked.join(',')}] side=${shape.sideBySide} w=${shape.width} h=${shape.height} ` +
-    `slant=${r2(shape.slant)} top=${r2(shape.top)} bottom=${r2(shape.bottom)}`
+    `slant=${r2(shape.slant)} top=${r2(shape.top)} bottom=${r2(shape.bottom)} fill=${r2(shape.fill)}`
   );
 }
 
@@ -895,6 +971,7 @@ const allEntries = [...committedEntries, ...privateEntries].filter((e) => {
   if (activeFilters.has('symbols-test') && symbolSetOf(e.name) === 'test') return true;
   if (activeFilters.has('symbols-fresh') && symbolSetOf(e.name) === 'fresh') return true;
   if (activeFilters.has('symbols-fresh2') && symbolSetOf(e.name) === 'fresh2') return true;
+  if (activeFilters.has('symbols-fresh3') && symbolSetOf(e.name) === 'fresh3') return true;
   return false;
 });
 
@@ -1027,6 +1104,8 @@ test.describe.serial('charset naming scoreboard', () => {
           wrongSymbolCells: symbols.wrong,
           removedSymbolCells: symbols.removed,
           guardedSymbolCells: symbols.guarded,
+          ruleWrongNames: symbols.ruleWrong,
+          ruleNamed: symbols.ruleNamed,
           scores: shadow?.scores ?? [],
           kinds: shadow?.kinds ?? [],
           texts: shadow?.texts ?? [],
