@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dropForeignRowFragments, mergeSliverBands, splitBandsAtValleys } from '../src/lib/maker';
+import { dropForeignRowFragments, joinLowFlatBands, mergeSliverBands, splitBandsAtValleys } from '../src/lib/maker';
 import graffitiProfile from './fixtures/graffiti-row-profile.json';
 
 describe('decorated row valleys', () => {
@@ -82,5 +82,50 @@ describe('mergeSliverBands (a light pen fragments into slivers; fragments are no
     const input = [[0, 100], [101, 103]];
     mergeSliverBands(input);
     expect(input).toEqual([[0, 100], [101, 103]]);
+  });
+});
+
+describe('joinLowFlatBands (an underscore below its row belongs to that row, ADR 0102)', () => {
+  const W = 400;
+  type Box = [number, number, number, number]; // x0, y0, x1, y1
+  const ink = (boxes: Box[]) => {
+    const d = new Uint8Array(W * 400 * 4).fill(255);
+    for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) d[(y * W + x) * 4] = 0;
+    return d;
+  };
+  // the row above, 129px tall, and the row below, spaced as on the Courier sheet
+  const letters: Box[] = [[20, 50, 80, 179], [200, 50, 260, 179], [20, 315, 80, 395]];
+  const bands = (y0: number, y1: number) => [[50, 179], [y0, y1], [315, 395]];
+
+  it('joins a flat mark that sits just below its row', () => {
+    const input = bands(186, 201);
+    expect(joinLowFlatBands(input, ink([...letters, [100, 186, 180, 201]]), W)).toEqual([[50, 201], [315, 395]]);
+    expect(input).toEqual(bands(186, 201));
+  });
+
+  it('joins one that is the last band on the sheet', () => {
+    const last = bands(186, 201).slice(0, 2);
+    expect(joinLowFlatBands(last, ink([...letters.slice(0, 2), [100, 186, 180, 201]]), W)).toEqual([[50, 201]]);
+  });
+
+  it('leaves a band nearer the row below, such as a row of accents', () => {
+    expect(joinLowFlatBands(bands(295, 310), ink([...letters, [100, 295, 180, 310]]), W)).toEqual(bands(295, 310));
+  });
+
+  it('leaves marks that are not flat, such as periods', () => {
+    expect(joinLowFlatBands(bands(186, 201), ink([...letters, [100, 186, 115, 201]]), W)).toEqual(bands(186, 201));
+  });
+
+  it('leaves a band taller than a quarter of the row above', () => {
+    expect(joinLowFlatBands(bands(186, 220), ink([...letters, [82, 186, 198, 220]]), W)).toEqual(bands(186, 220));
+  });
+
+  it('leaves four or more marks', () => {
+    const marks: Box[] = [100, 120, 140, 160].map((x) => [x, 186, x + 15, 189]);
+    expect(joinLowFlatBands(bands(186, 189), ink([...letters, ...marks]), W)).toEqual(bands(186, 189));
+  });
+
+  it('leaves an underline drawn beneath the row', () => {
+    expect(joinLowFlatBands(bands(186, 201), ink([...letters, [20, 186, 260, 201]]), W)).toEqual(bands(186, 201));
   });
 });
