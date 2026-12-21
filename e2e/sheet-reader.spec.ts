@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { MARK_PRESET_ROWS } from '../src/lib/charsets';
 import { guessCharsetFromRows } from '../src/lib/maker';
+import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
 
 const SIX_STANDARD_ROWS = [
   'ABCDEFGHIJKLM',
@@ -84,4 +86,28 @@ test('logo-title leaves out the one-word logo and the caption above the first ro
   await expect(charsetAlert).toHaveCount(0);
   const notice = page.locator('#maker-charset').locator('..').locator('p[role="status"]');
   await expect(notice).toContainText('left out 2 rows of text that are not characters');
+});
+
+test('symbols-test-light-segoe names its symbol rows for visitors: every cell is its truth character or □, and at least 20 symbol cells are named', async ({ page }) => {
+  const truth = readFileSync('e2e/fixtures/corpus/symbols-test-light-segoe.txt', 'utf8')
+    .split(/\r?\n/)
+    .filter((line) => line.length > 0 && line !== '~');
+  await page.goto('/make');
+  await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
+  await page.locator('#sheet-file').setInputFiles('e2e/fixtures/corpus/symbols-test-light-segoe.png');
+
+  await expect(page.getByRole('button', { name: 'download otf', exact: true })).toBeVisible({ timeout: 150_000 });
+  const lines = (await page.locator('#maker-charset').inputValue()).split('\n');
+  expect(lines).toHaveLength(truth.length);
+  let namedSymbols = 0;
+  lines.forEach((line, r) => {
+    const given = Array.from(line);
+    const expected = Array.from(truth[r]);
+    expect(given, `row ${r + 1}`).toHaveLength(expected.length);
+    given.forEach((ch, i) => {
+      expect([expected[i], UNASSIGNED_CHAR], `row ${r + 1} column ${i + 1}`).toContain(ch);
+      if (ch !== UNASSIGNED_CHAR && !/[\p{L}\p{N}]/u.test(expected[i])) namedSymbols++;
+    });
+  });
+  expect(namedSymbols).toBeGreaterThanOrEqual(20);
 });

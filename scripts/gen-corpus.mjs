@@ -31,6 +31,15 @@ const FACES = {
   'sans-verdana': { family: 'Verdana' },
   'mono-courier': { family: 'Courier New' },
   'serif-cambria': { family: 'Cambria' },
+  'sans-arial': { family: 'Arial' },
+  'sans-calibri': { family: 'Calibri' },
+  'sans-tahoma': { family: 'Tahoma' },
+  'sans-trebuchet': { family: 'Trebuchet MS' },
+  'serif-palatino': { family: 'Palatino Linotype' },
+  'geometric-centurygothic': { family: 'Century Gothic' },
+  'mono-lucida': { family: 'Lucida Console' },
+  'gothic-franklin': { family: 'Franklin Gothic Medium' },
+  'hand-lucida': { family: 'Lucida Handwriting' },
 };
 
 const ROWS = ['ABCDEFGHIJKLM', 'NOPQRSTUVWXYZ', 'abcdefghijklm', 'nopqrstuvwxyz', '0123456789', ".,!?:;'-&@#"];
@@ -97,6 +106,23 @@ const SYMBOL_FRESH2_FACES = {
   'symbols-fresh2-serif-cambria': FACES['serif-cambria'],
 };
 
+// Fresh symbol test set 3 (ADR 0101): all 32 ASCII symbols on ten faces, in an
+// order fixed by the owner so it is not chosen to suit the rules. Committed
+// before the two new conditions were run on it.
+const SYMBOL_FRESH3_ROWS = [...ROWS.slice(0, 5), '-")~|%:[,>^\'{!_&', ';(`/.]@*\\}#<+?$='];
+const SYMBOL_FRESH3_FACES = {
+  'symbols-fresh3-sans-arial': FACES['sans-arial'],
+  'symbols-fresh3-sans-calibri': FACES['sans-calibri'],
+  'symbols-fresh3-sans-tahoma': FACES['sans-tahoma'],
+  'symbols-fresh3-sans-trebuchet': FACES['sans-trebuchet'],
+  'symbols-fresh3-serif-palatino': FACES['serif-palatino'],
+  'symbols-fresh3-geometric-centurygothic': FACES['geometric-centurygothic'],
+  'symbols-fresh3-mono-lucida': FACES['mono-lucida'],
+  'symbols-fresh3-gothic-franklin': FACES['gothic-franklin'],
+  'symbols-fresh3-script-corsiva': FACES['script-corsiva'],
+  'symbols-fresh3-hand-lucida': FACES['hand-lucida'],
+};
+
 // Accented tuning sheets: the five standard letter and digit rows followed by
 // four accented Latin rows, spanning serif, script, hand, and mono faces.
 const ACCENT_EXTRA_ROWS = [
@@ -135,6 +161,7 @@ const SYMBOL_SHEETS = Object.fromEntries([
   ...Object.entries(SYMBOL_TEST_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_TEST_ROWS }]),
   ...Object.entries(SYMBOL_FRESH_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_FRESH_ROWS }]),
   ...Object.entries(SYMBOL_FRESH2_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_FRESH2_ROWS }]),
+  ...Object.entries(SYMBOL_FRESH3_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_FRESH3_ROWS }]),
 ]);
 
 const browser = await chromium.launch();
