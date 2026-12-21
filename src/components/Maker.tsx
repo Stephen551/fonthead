@@ -1017,7 +1017,10 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       // a color sheet with a known layout: force that row count so the overlay
       // shows the right rows too (the gap detector under-counts shadowed rows)
       const shadowOn = typeof localStorage !== 'undefined' && localStorage.getItem('fh-test-reader-shadow') === '1';
-      const geom = detectGeometry(img, isColor, isColor && armed ? armed.length : 0, shadowOn);
+      // Keep the black and white image for every mono upload, so the guarded
+      // symbol check has ink to measure when the reader runs (ADR 0101). Whether
+      // it runs is known only after the geometry, and keeping it costs no work.
+      const geom = detectGeometry(img, isColor, isColor && armed ? armed.length : 0, shadowOn || !isColor);
       const cellsPerRow = geom.rows.map((r) => r.cells.length);
       // under-resolved sheet: supersample the trace (auto, unless the user has
       // touched the fine-detail toggle)
@@ -1134,6 +1137,17 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
 
             if (merged.use !== 'reader') return { payload, applied: null, contradiction };
 
+            // Name qualifying symbol rows from their own reading, keeping a guarded
+            // character only when its shape confirms it (ADR 0097, ADR 0100, ADR 0101).
+            // With no ink every guarded character stays blank.
+            const lines = nameSymbolRows({
+              lines: merged.lines,
+              classified,
+              groupedRows,
+              readings: readings.map((r) => ({ text: r.text, score: r.score })),
+              shapesOf: symbolShapesOf,
+            });
+
             if (merged.wordsRows.length > 0) {
               const wordsBandCount = merged.wordsRows.reduce((sum, wi) => {
                 const gb = groupedRows[wi];
@@ -1152,7 +1166,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                   file: painted.file,
                   geom: newGeom,
                   cellsPerRow: newGeom.rows.map((r) => r.cells.length),
-                  lines: merged.lines,
+                  lines,
                   paintedOutCount: merged.wordsRows.length,
                 },
                 contradiction: null,
@@ -1166,7 +1180,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                 file: null as File | null,
                 geom,
                 cellsPerRow,
-                lines: merged.lines,
+                lines,
                 paintedOutCount: 0,
               },
               contradiction: null,
@@ -1262,9 +1276,9 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             };
             accentInput = { grouped: groupedRows, classified };
           }
-          // Shadow measurement only: fill qualifying symbol rows from their own
-          // reading, then check the look-alikes by shape. Visitors never get this
-          // charset. The unchecked one shows what the check removed.
+          // Shadow measurement: the same symbol row naming the live path applies
+          // (ADR 0101), scored against the list without it. The unchecked one shows
+          // what the shape check removed.
           const { classified, grouped } = accentInput;
           const combined = basePayload.combinedCharset as string[];
           let symbolCharset = combined;
