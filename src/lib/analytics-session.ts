@@ -216,6 +216,8 @@ export type MakerFunnelEvent =
   | 'reader_applied'
   | 'blank_hold'
   | 'blank_build'
+  | 'blank_fill'
+  | 'blank_fill_kind'
   | 'download'
   | 'publish_ok';
 
@@ -258,6 +260,8 @@ export async function recordSessionEvent(opts: {
   nowIso: string;
   day: string;
 }): Promise<boolean> {
+  // Detail of the blank_fill sent with it: a daily count only (ADR 0107).
+  if (opts.event === 'blank_fill_kind') return false;
   try {
     const hasSessionId = isValidSessionId(opts.sessionId);
     const gap = classifySessionGap({ hasSessionId, clientBuild: opts.clientBuild, sessionReason: opts.sessionReason });
@@ -325,6 +329,24 @@ export async function recordSessionEvent(opts: {
           count('blank_hold'),
           count('blank_build'),
         )
+        .run();
+      return true;
+    }
+
+    // Its own statement, so the events above keep working before migration 0015.
+    if (opts.event === 'blank_fill') {
+      await opts.db
+        .prepare(
+          `INSERT INTO analytics_sessions (
+             session_id, started_at, last_event_at, first_page, referrer, signed_in, blank_fill_count
+           ) VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(session_id) DO UPDATE SET
+             started_at = CASE WHEN excluded.started_at < analytics_sessions.started_at THEN excluded.started_at ELSE analytics_sessions.started_at END,
+             last_event_at = CASE WHEN excluded.last_event_at > analytics_sessions.last_event_at THEN excluded.last_event_at ELSE analytics_sessions.last_event_at END,
+             signed_in = CASE WHEN analytics_sessions.signed_in = 1 OR excluded.signed_in = 1 THEN 1 ELSE 0 END,
+             blank_fill_count = analytics_sessions.blank_fill_count + excluded.blank_fill_count`,
+        )
+        .bind(opts.sessionId, opts.nowIso, opts.nowIso, firstPage, referrer, signedIn, 1)
         .run();
       return true;
     }

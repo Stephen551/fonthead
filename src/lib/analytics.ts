@@ -9,6 +9,8 @@ export const ANALYTICS_EVENTS = [
   'reader_applied',
   'blank_hold',
   'blank_build',
+  'blank_fill',
+  'blank_fill_kind',
   'download',
   'publish_ok',
   'library_download',
@@ -17,6 +19,7 @@ export const ANALYTICS_LABELS: Record<string, string> = {
   make_view: 'Maker visits', sheet_drop: 'Sheet uploads', sample_try: 'Sample tries',
   grid_print: 'Template clicks', build_ok: 'Successful builds', build_fail: 'Failed builds',
   reader_run: 'Reader ran', reader_applied: 'Reader used', blank_hold: 'Held on blanks', blank_build: 'Built with blanks',
+  blank_fill: 'Blanks filled', blank_fill_kind: 'Kinds filled',
   download: 'Maker downloads', publish_ok: 'Publishes', library_download: 'Library downloads',
 };
 export type FunnelRow = { day: string; event: string; meta: string; count: number };
@@ -83,6 +86,7 @@ export type SessionRow = {
   reader_applied_count?: number;
   blank_hold_count?: number;
   blank_build_count?: number;
+  blank_fill_count?: number;
   download_count: number;
   publish_ok_count: number;
   first_upload_at: string | null;
@@ -140,6 +144,7 @@ export function summarizeSessions(sessions: SessionRow[]) {
     withReaderRun: sessions.filter(s => (s.reader_run_count ?? 0) >= 1).length,
     heldOnBlanksNoBuild: sessions.filter(s => (s.blank_hold_count ?? 0) >= 1 && s.build_ok_count === 0 && (s.blank_build_count ?? 0) === 0).length,
     withBlankBuild: sessions.filter(s => (s.blank_build_count ?? 0) >= 1).length,
+    withBlankFill: sessions.filter(s => (s.blank_fill_count ?? 0) >= 1).length,
     byFirstPage,
   };
 }

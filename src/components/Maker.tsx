@@ -48,6 +48,7 @@ import {
 } from '../lib/maker';
 import { BLANK_CHAR_PROBLEM, blankBuildPlan, dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, UNASSIGNED_CHAR, variationRowPlan } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
+import { BlankFillTracker } from '../lib/blank-fill';
 import { analyticsEventFields, syncAnalyticsExclusion } from '../lib/analytics-session';
 import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
@@ -128,6 +129,8 @@ function track(
     | 'reader_applied'
     | 'blank_hold'
     | 'blank_build'
+    | 'blank_fill'
+    | 'blank_fill_kind'
     | 'download'
     | 'publish_ok',
   meta?: string,
@@ -174,6 +177,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const [fontChecks, setFontChecks] = useState<BuiltFontChecks | null>(null);
   const [builtBlankInfo, setBuiltBlankInfo] = useState<{ named: number; blank: number } | null>(null);
   const builtRowsRef = useRef<string[]>([]);
+  const [blankFill] = useState(() => new BlankFillTracker());
   const builtKindRef = useRef<Kind>('mono');
   const sampleImagesRef = useRef(new WeakSet<HTMLImageElement | ImageBitmap>());
   const [warning, setWarning] = useState('');
@@ -743,6 +747,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const fitScript = !isColor && !!(window as unknown as { __lastTrim?: { script?: boolean } }).__lastTrim?.script;
       track('build_ok', `${kind}${useSupplement ? '+accents' : fitScript ? '+script' : ''}`, buildSource);
       if (runBlankPlan.allowed) track('blank_build');
+      for (const { event, meta } of blankFill.built(rows)) track(event, meta);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       recordFailure(msg, buildSource);
@@ -966,6 +971,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     updateNaturalVariation(false);
     setEditIdx(null);
     setCharsetText(SAMPLE_CHAR_LINES.join('\n')); // the sample is exactly these 3 rows
+    blankFill.start(null);
     run(async () => {
       try {
         await (document as any).fonts.load('700 130px "Anton"');
@@ -1011,6 +1017,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     if (buildBusyRef.current) return;
     setGuessContradictionAlert('');
     setCharsetText(lines.join('\n'));
+    blankFill.replace(lines);
     setMappingNotice(`Charset set to ${label}. Check the letters against the sheet before publishing.`);
     setMappingConfirmed(false);
     setKnownSample(false);
@@ -1249,6 +1256,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
 
       updateSheetUsedReader(readerUsed);
       setCharsetText(charLines.join('\n'));
+      blankFill.start(charLines);
       buildSourceRef.current = 'upload';
       const shortRows = shortRowCharset(activeCellsPerRow);
       if (readerUsed) {

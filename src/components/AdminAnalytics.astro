@@ -53,7 +53,7 @@ const [funnel, members, started, totals, topFonts, reviews, failures, sessionsRe
   env.DB.prepare(`SELECT session_id, started_at, last_event_at, first_page, referrer, signed_in,
     make_view_count, sheet_drop_count, sample_try_count, grid_print_count,
     build_ok_count, build_fail_count,
-    reader_run_count, reader_applied_count, blank_hold_count, blank_build_count,
+    reader_run_count, reader_applied_count, blank_hold_count, blank_build_count, blank_fill_count,
     download_count, publish_ok_count,
     first_upload_at, first_download_at
     FROM analytics_sessions
@@ -182,7 +182,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
   </article>
 
   <div class="analytics-columns breakdowns">
-    {[['build_fail', 'Where builds fail'], ['build_ok', 'Build types'], ['download', 'Maker download formats']].map(([event, label]) => <article class="panel">
+    {[['build_fail', 'Where builds fail'], ['build_ok', 'Build types'], ['download', 'Maker download formats'], ['blank_fill', 'Blanks filled, all or some'], ['blank_fill_kind', 'Kinds of blank filled']].map(([event, label]) => <article class="panel">
       <h3>{label}</h3>
       {detail(event).length ? <dl class="numbers">{detail(event).map(([name, count]) => <div><dt>{name}</dt><dd>{count}</dd></div>)}</dl> : <p>No recorded {event === 'build_fail' ? 'failures' : 'events'} in this period.</p>}
     </article>)}
@@ -210,6 +210,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
       <p><strong class="fh-mono" data-sessions-reader-run>{sessionStats.withReaderRun.toLocaleString()}</strong> sessions where the reader ran</p>
       <p><strong class="fh-mono" data-sessions-blank-hold>{sessionStats.heldOnBlanksNoBuild.toLocaleString()}</strong> sessions held on blanks with no build afterward</p>
       <p><strong class="fh-mono" data-sessions-blank-build>{sessionStats.withBlankBuild.toLocaleString()}</strong> sessions that built with blanks</p>
+      <p><strong class="fh-mono" data-sessions-blank-fill>{sessionStats.withBlankFill.toLocaleString()}</strong> sessions that filled blanks and built</p>
     </div>
 
     <h4 class="subheading">By first page</h4>
@@ -255,6 +256,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
               <th scope="col">Reader used</th>
               <th scope="col">Held on blanks</th>
               <th scope="col">Built with blanks</th>
+              <th scope="col">Blanks filled</th>
               <th scope="col">Maker downloads</th>
               <th scope="col">Publishes</th>
               <th scope="col">Minutes from first upload to first download</th>
@@ -277,6 +279,7 @@ const detail = (event: string) => [...(stats.breakdowns.get(event) ?? [])].sort(
                   <td>{s.reader_applied_count ?? 0}</td>
                   <td>{s.blank_hold_count ?? 0}</td>
                   <td>{s.blank_build_count ?? 0}</td>
+                  <td>{s.blank_fill_count ?? 0}</td>
                   <td>{s.download_count}</td>
                   <td>{s.publish_ok_count}</td>
                   <td>{mins === null ? '' : mins.toFixed(1)}</td>
