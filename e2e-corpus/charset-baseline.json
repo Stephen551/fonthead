@@ -287,6 +287,17 @@
       "alert": ""
     },
     {
+      "name": "corpus/overlap-italic-parens",
+      "outcome": "WRONG_FLAGGED",
+      "rank": 3,
+      "correct": 68,
+      "blank": 7,
+      "wrong": 5,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
       "name": "corpus/rounded-comic",
       "outcome": "EXACT",
       "rank": 1,
@@ -717,15 +728,15 @@
     }
   ],
   "totals": {
-    "sheets": 65,
+    "sheets": 66,
     "outcomes": {
       "EXACT": 26,
       "BLANKS": 34,
-      "WRONG_FLAGGED": 5,
+      "WRONG_FLAGGED": 6,
       "WRONG_SILENT": 0
     },
-    "correct": 4461,
-    "blank": 1076,
-    "wrong": 365
+    "correct": 4529,
+    "blank": 1083,
+    "wrong": 370
   }
 }
