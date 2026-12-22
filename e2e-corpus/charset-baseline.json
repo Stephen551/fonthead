@@ -375,6 +375,50 @@
       "alert": ""
     },
     {
+      "name": "corpus/split-fresh-heavy-cooper",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 66,
+      "blank": 13,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/split-fresh-inline-colonna",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 17,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/split-fresh-script-magneto",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 66,
+      "blank": 13,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/split-fresh-stencil",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 66,
+      "blank": 13,
+      "wrong": 0,
+      "makerRows": 7,
+      "truthRows": 7,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
       "name": "corpus/symbols-fresh-condensed-impact",
       "outcome": "BLANKS",
       "rank": 2,
@@ -728,15 +772,15 @@
     }
   ],
   "totals": {
-    "sheets": 66,
+    "sheets": 70,
     "outcomes": {
       "EXACT": 26,
-      "BLANKS": 34,
+      "BLANKS": 38,
       "WRONG_FLAGGED": 6,
       "WRONG_SILENT": 0
     },
-    "correct": 4529,
-    "blank": 1083,
+    "correct": 4789,
+    "blank": 1139,
     "wrong": 370
   }
 }

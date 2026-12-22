@@ -4,8 +4,8 @@ import { extname, join, relative } from 'node:path';
 
 // Counting only (ADR 0105). Lists every cell the split rule would cut in two on
 // the committed sheets. The maker does not use the rule. Each cell below was
-// looked at: it holds the two drawings named here. A cell that is not in this
-// list is a possible false split and fails the test.
+// looked at: it holds the two drawings named here. A cell in neither this list
+// nor FALSE_SPLITS is a possible false split and fails the test.
 const HOLDS_TWO: Record<string, string> = {
   'black-script r1c6': 'FG',
   'black-script r2c1': 'NO',
@@ -23,6 +23,12 @@ const HOLDS_TWO: Record<string, string> = {
   'luxury-serif-sheet r2c11': 'XY',
   'ornate-serif-sheet r2c9': 'WX',
   'smooth-script-sheet r2c10': 'WX',
+};
+
+// False splits: each cell holds one character. The rule stays off because of them.
+const FALSE_SPLITS: Record<string, string> = {
+  'corpus/split-fresh-heavy-cooper r6c9': '™',
+  'corpus/split-fresh-inline-colonna r6c9': '™',
 };
 
 const FIXTURES = join(process.cwd(), 'e2e', 'fixtures');
@@ -78,8 +84,8 @@ test('cells the split rule would cut on the committed sheets', async ({ page }) 
     for (const hit of hits) {
       const key = `${name} ${hit.at}`;
       found.push(key);
-      console.log(`${key} holds ${HOLDS_TWO[key] ?? 'NOT REVIEWED'} ${hit.text}`);
+      console.log(`${key} holds ${HOLDS_TWO[key] ?? (FALSE_SPLITS[key] ? `${FALSE_SPLITS[key]} (FALSE SPLIT)` : 'NOT REVIEWED')} ${hit.text}`);
     }
   }
-  expect(found.sort()).toEqual(Object.keys(HOLDS_TWO).sort());
+  expect(found.sort()).toEqual([...Object.keys(HOLDS_TWO), ...Object.keys(FALSE_SPLITS)].sort());
 });

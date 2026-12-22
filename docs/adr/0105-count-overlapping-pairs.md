@@ -1,6 +1,6 @@
 # ADR 0105 — Count cells that hold two overlapping drawings, and leave them whole
 
-**Status:** Accepted as a count only. The rule is not switched on, so nothing changes for visitors.
+**Status:** Accepted as a count only. The rule failed its blind test and is not switched on, so nothing changes for visitors.
 **Date:** 2026-12-21
 **Builds on:** [ADR 0101](0101-symbol-rows-for-visitors.md)
 
@@ -14,7 +14,7 @@ No committed sheet showed this, so there was nothing to measure a fix against.
 
 1. Add a generated sheet that shows it, `overlap-italic-parens`.
 2. Add the split rule as a count only: `src/lib/cell-split.ts`, listed by `e2e-corpus/cell-split-count.spec.ts`. The maker does not call it.
-3. Do not switch it on. It meets four of the five gate conditions and fails the one that says no existing sheet's cell counts may change.
+3. Do not switch it on. The owner changed condition 4 to allow a changed count where the split cell holds two drawings, and asked for a blind false-split test on four fresh sheets first. That test gave 2 false splits against a limit of 0.
 
 ## The sheet
 
@@ -84,7 +84,7 @@ At the starting numbers there are 26 splits, 3 of them false. After the adjustme
 
 `detectGeometry` reads every sheet here as a black and white sheet, the color ones included. The rule was not tried on the color engine's own cells.
 
-## The gate
+## The gate before the blind test
 
 | Condition | Met |
 |---|---|
@@ -96,7 +96,41 @@ At the starting numbers there are 26 splits, 3 of them false. After the adjustme
 
 Condition 4 fails because of splits that are right. `FG`, `WX` or `KL` in a tight script is the same fault as the one this rule was written for. No setting of the three numbers aimed at false splits removes them, and tuning the rule to skip right splits on known sheets would only fit it to those sheets.
 
-## Options for the owner
+## The blind false-split test
+
+The owner then changed condition 4: a cell count may change where the split cell holds two drawings by its truth file. Before the rule could be switched on, it had to give 0 false splits on four sheets in faces no other sheet uses. The sheets were committed first, the count was run once, and the three numbers were not changed afterwards.
+
+Each sheet is the five standard rows, then `%"=:;!?÷™` and `MWmw&@#$`, drawn with no overlap, so any split is false. `node scripts/gen-corpus.mjs --split-fresh-only` makes them.
+
+| Sheet | Face | Kind | False splits |
+|---|---|---|---:|
+| `split-fresh-stencil` | Stencil | broken strokes | 0 |
+| `split-fresh-inline-colonna` | Colonna MT | broken strokes | **1** |
+| `split-fresh-heavy-cooper` | Cooper Black | heavy display | **1** |
+| `split-fresh-script-magneto` | Magneto | wide script | 0 |
+
+Colonna MT is an inline face, not a stencil: only one stencil face is installed, and the owner approved Colonna MT as the second. Stencil has no lowercase, so its lowercase cells show capitals.
+
+| Sheet | Row | Cell | Holds | Piece heights | Overlap | Width over median |
+|---|---:|---:|---|---|---:|---:|
+| `split-fresh-inline-colonna` | 6 | 9 | `™` | 1.00 / 1.00 | 0.00 | 2.74 |
+| `split-fresh-heavy-cooper` | 6 | 9 | `™` | 1.00 / 1.00 | 0.00 | 2.01 |
+
+Both are the `T` and the `M` of `™`. The other two `™` cells are kept whole only because their ink is not two pieces: the stencil one is six pieces and the Magneto one is a single piece. No letter with broken strokes was split. By these three measures a `™` looks the same as two letters cut as one, and at 2.74 it is wider than both pairs on the overlap sheet (2.72 and 2.26), so a width limit that kept it whole would keep them whole too. Raising the width from 1.5 to 1.75 had only removed the two `™` cells already seen.
+
+**The gate is not met, so the rule stays off.** Condition 5 was not run. Without the rule, all four sheets already read with the right cell count in every row.
+
+Two of the four sheets fail a typography gate in `corpus.spec.ts`. The rule is not switched on, so it is not the cause:
+
+| Sheet | Gate | Pair | Measured | Limit | Cause |
+|---|---|---|---:|---:|---|
+| `split-fresh-inline-colonna` | capOverhang | `Tu` | 147 | 60 | The maker kerns the pair by its full 250 units |
+| `split-fresh-script-magneto` | crosser | `VA` | 285 | 260 | The long lead-in stroke of `A` runs across `V`; no kerning is applied |
+
+## Options that were put to the owner
+
+The owner chose the first, with the blind test above.
+
 
 1. **Change condition 4** to allow a changed count where the cell was looked at and holds two drawings, then run condition 5. The table above is the list to approve.
 2. **Leave it off.** A row that is one cell short stays short, and the visitor corrects the list by hand.
@@ -104,4 +138,4 @@ Condition 4 fails because of splits that are right. `FG`, `WX` or `KL` in a tigh
 ## Consequences
 
 - Nothing in the maker changes. Cell counts on every sheet are what they were.
-- `test:corpus` has one more test. It fails if the rule would split a cell that nobody has looked at.
+- `test:corpus` has one more test for the count. It fails if the rule would split a cell that nobody has looked at. The two false splits are listed in it as false.
