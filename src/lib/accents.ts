@@ -46,6 +46,11 @@ export function validateCharset(lines: string[]): string[] {
   return normalized;
 }
 
+/** Tallest a band of detached marks may be, as a share of its letter row's
+ * height. The list (groupMarkBands) and the font build (mergeAccentBands) both
+ * use it: if they count rows differently, the maker pauses (ADR 0106). */
+export const MARK_BAND_MAX_HEIGHT_RATIO = 0.6;
+
 /** Reunite detached accent bands only where the declared row needs them.
  * Dynamic programming keeps consecutive rows in order and refuses an
  * incomplete fit. A punctuation row or a second full letter row cannot be
@@ -68,7 +73,7 @@ export function mergeAccentBands(bands: number[][], lines: string[]): number[][]
       for (let j = 0; j < group.length; j++) {
         if (j === body) continue;
         const gap = j < body ? group[body][0] - group[j][1] : group[j][0] - group[body][1];
-        if ((j < body ? !above : !below) || heights[j] > h * 0.55 || gap > h * 0.65) { valid = false; break; }
+        if ((j < body ? !above : !below) || heights[j] > h * MARK_BAND_MAX_HEIGHT_RATIO || gap > h * 0.65) { valid = false; break; }
         cost += gap / h + 0.1;
       }
       if (!valid) continue;

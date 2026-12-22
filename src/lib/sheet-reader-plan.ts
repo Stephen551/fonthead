@@ -1,3 +1,4 @@
+import { MARK_BAND_MAX_HEIGHT_RATIO } from './accents';
 import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from './charsets';
 import { charsetFitsRows, tolerance } from './charset-layouts';
 import { DEFAULT_CHAR_LINES } from './maker';
@@ -12,7 +13,6 @@ import {
 } from './symbol-shape';
 
 // Fixed thresholds verified against the 23-sheet scoreboard. Do not tune.
-export const MARK_BAND_MAX_HEIGHT_RATIO = 0.55;
 export const MARK_BAND_MAX_GAP_RATIO = 0.35;
 export const KNOWN_ROW_MIN_SIMILARITY = 0.75;
 export const KNOWN_ROW_CELL_CHECK_WAIVED_AT = 0.9;

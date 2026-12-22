@@ -79,12 +79,12 @@
     },
     {
       "name": "corpus/accents-test-rounded-comic-x",
-      "outcome": "WRONG_FLAGGED",
-      "rank": 3,
-      "correct": 0,
-      "blank": 0,
-      "wrong": 116,
-      "makerRows": 10,
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
       "truthRows": 9,
       "alert": "Replace each □ with the character shown in that cell."
     },
@@ -654,12 +654,12 @@
     "sheets": 59,
     "outcomes": {
       "EXACT": 26,
-      "BLANKS": 27,
-      "WRONG_FLAGGED": 6,
+      "BLANKS": 28,
+      "WRONG_FLAGGED": 5,
       "WRONG_SILENT": 0
     },
-    "correct": 4027,
-    "blank": 698,
-    "wrong": 481
+    "correct": 4089,
+    "blank": 752,
+    "wrong": 365
   }
 }
