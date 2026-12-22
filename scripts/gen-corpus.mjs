@@ -156,6 +156,21 @@ const ACCENT_TEST_FACES = {
   'light-segoe': FACES['light-segoe'],
 };
 
+// Fresh accented test set 2 (ADR 0103): six faces no accent sheet has used. Layout
+// Z is the five standard rows, then layout X's accent rows with the rows and the
+// characters of each row both reversed, an order fixed by the owner so it is not
+// chosen to suit the rules. Committed before the thin stem rule was run on it.
+const ACCENT_FRESH_ROWS = [
+  ...ROWS.slice(0, 5),
+  ...[...ACCENT_TEST_EXTRA_ROWS].reverse().map((row) => [...row].reverse().join('')),
+];
+const ACCENT_FRESH_SHEETS = Object.fromEntries(
+  ['sans-arial', 'sans-calibri', 'sans-verdana', 'serif-cambria', 'serif-palatino', 'geometric-centurygothic'].map((face) => [
+    `accents-fresh-${face}-z`,
+    { spec: FACES[face], truth: ACCENT_FRESH_ROWS },
+  ]),
+);
+
 const SYMBOL_SHEETS = Object.fromEntries([
   ...Object.entries(SYMBOL_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_ROWS }]),
   ...Object.entries(SYMBOL_TEST_FACES).map(([name, spec]) => [name, { spec, truth: SYMBOL_TEST_ROWS }]),
@@ -184,6 +199,7 @@ const results = await page.evaluate(
     accentTestFaces,
     accentTestLayoutX,
     accentTestLayoutY,
+    accentFreshSheets,
   }) => {
     const made = {};
     const skipped = [];
@@ -359,7 +375,15 @@ const results = await page.evaluate(
         truth: accentTestLayoutY,
       };
     }
-    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, skipped };
+    const madeAccentFresh = {};
+    for (const [name, { spec, truth }] of Object.entries(accentFreshSheets)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeAccentFresh[name] = { b64: renderSheet(spec, null, truth, 300, 0.68), truth };
+    }
+    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, madeAccentFresh, skipped };
   },
   {
     faces: FACES,
@@ -376,15 +400,17 @@ const results = await page.evaluate(
     accentTestFaces: ACCENT_TEST_FACES,
     accentTestLayoutX: ACCENT_TEST_LAYOUT_X,
     accentTestLayoutY: ACCENT_TEST_LAYOUT_Y,
+    accentFreshSheets: ACCENT_FRESH_SHEETS,
   },
 );
 
 const titledOnly = process.argv.includes('--titled-only');
 const accentsOnly = process.argv.includes('--accents-only');
 const accentsTestOnly = process.argv.includes('--accents-test-only');
+const accentsFreshOnly = process.argv.includes('--accents-fresh-only');
 const logoTitleOnly = process.argv.includes('--logo-title-only');
 const symbolsOnly = process.argv.includes('--symbols-only');
-const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly;
+const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly || accentsFreshOnly;
 const written = [];
 if (!anySubset) {
   for (const [name, b64] of Object.entries(results.made)) {
@@ -422,6 +448,13 @@ if (!anySubset || accentsOnly) {
 }
 if (!anySubset || accentsTestOnly) {
   for (const [name, entry] of Object.entries(results.madeAccentTests)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(entry.b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, entry.truth.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+if (!anySubset || accentsFreshOnly) {
+  for (const [name, entry] of Object.entries(results.madeAccentFresh)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(entry.b64, 'base64'));
     writeFileSync(`${OUT}/${name}.txt`, entry.truth.join('\n') + '\n', 'utf8');
     written.push(name);

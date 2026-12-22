@@ -12,6 +12,72 @@
       "alert": ""
     },
     {
+      "name": "corpus/accents-fresh-geometric-centurygothic-z",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-fresh-sans-arial-z",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-fresh-sans-calibri-z",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-fresh-sans-verdana-z",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-fresh-serif-cambria-z",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
+      "name": "corpus/accents-fresh-serif-palatino-z",
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 62,
+      "blank": 54,
+      "wrong": 0,
+      "makerRows": 9,
+      "truthRows": 9,
+      "alert": "Replace each □ with the character shown in that cell."
+    },
+    {
       "name": "corpus/accents-hand-segoeprint",
       "outcome": "BLANKS",
       "rank": 2,
@@ -651,15 +717,15 @@
     }
   ],
   "totals": {
-    "sheets": 59,
+    "sheets": 65,
     "outcomes": {
       "EXACT": 26,
-      "BLANKS": 28,
+      "BLANKS": 34,
       "WRONG_FLAGGED": 5,
       "WRONG_SILENT": 0
     },
-    "correct": 4089,
-    "blank": 752,
+    "correct": 4461,
+    "blank": 1076,
     "wrong": 365
   }
 }

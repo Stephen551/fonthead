@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyMark, composeAccent, decideRowCase, type MarkBitmap } from '../src/lib/accent-reader-plan';
+import { addStemReference, classifyMark, composeAccent, decideRowCase, stemConfirmed, type MarkBitmap, type StemReference } from '../src/lib/accent-reader-plan';
 
 function makeBitmap(w: number, h: number): MarkBitmap {
   return { w, h, data: new Uint8Array(w * h) };
@@ -204,5 +204,52 @@ describe('decideRowCase', () => {
     expect(res.upperVotes).toBe(0);
     expect(res.voteCase).toBeNull();
     expect(res.rowCase).toBe('undecided');
+  });
+});
+
+describe('stemConfirmed (a thin stem needs its height to agree, ADR 0103)', () => {
+  const ref = () => {
+    const made: StemReference = { xHeights: [], tallHeights: [] };
+    addStemReference(made, 'abcdefghijklm', [50, 80, 50, 80, 50, 80, 70, 80, 66, 88, 80, 80, 50]);
+    return made;
+  };
+
+  it('takes x-height and tall letters from a known row and skips the rest', () => {
+    expect(ref()).toEqual({ xHeights: [50, 50, 50, 50], tallHeights: [80, 80, 80, 80, 80, 80] });
+  });
+
+  it('ignores a row whose cells do not line up with its letters', () => {
+    const made: StemReference = { xHeights: [], tallHeights: [] };
+    addStemReference(made, 'abc', [50, 80]);
+    expect(made).toEqual({ xHeights: [], tallHeights: [] });
+  });
+
+  it('keeps i at x-height and l at full height', () => {
+    expect(stemConfirmed('i', 'i', 51, ref())).toBe(true);
+    expect(stemConfirmed('1', 'i', 51, ref())).toBe(true);
+    expect(stemConfirmed('l', 'l', 79, ref())).toBe(true);
+  });
+
+  it('blanks when the height says the other letter, as on the Times italic sheets', () => {
+    expect(stemConfirmed('l', 'l', 51, ref())).toBe(false);
+    expect(stemConfirmed('i', 'i', 79, ref())).toBe(false);
+    expect(stemConfirmed('l', 'l', 65, ref())).toBe(false);
+  });
+
+  it('blanks when the sheet gives no height to compare with', () => {
+    expect(stemConfirmed('i', 'i', 50, { xHeights: [], tallHeights: [] })).toBe(false);
+    expect(stemConfirmed('i', 'i', 50, { xHeights: [50], tallHeights: [] })).toBe(false);
+    expect(stemConfirmed('i', 'i', 50, { xHeights: [50], tallHeights: [59] })).toBe(false);
+    expect(stemConfirmed('i', 'i', 50, { xHeights: [50], tallHeights: [60] })).toBe(true);
+  });
+
+  it('never confirms a stem in a capital row, including an l raised to L', () => {
+    expect(stemConfirmed('I', 'I', 80, ref())).toBe(false);
+    expect(stemConfirmed('l', 'L', 80, ref())).toBe(false);
+  });
+
+  it('leaves every other letter alone', () => {
+    expect(stemConfirmed('e', 'e', 80, { xHeights: [], tallHeights: [] })).toBe(true);
+    expect(stemConfirmed('L', 'L', 80, { xHeights: [], tallHeights: [] })).toBe(true);
   });
 });
