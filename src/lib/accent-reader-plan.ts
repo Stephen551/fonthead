@@ -129,6 +129,55 @@ export function decideRowCase(input: RowCaseInput): RowCaseResult {
   return { rowCase, heightCase, voteCase, upperVotes, lowerVotes };
 }
 
+// The thin stem rule (ADR 0103). A single upright stroke reads much the same
+// whether it is l, i or I, so its height has to agree with the reading. Only
+// tuned on the tuning set.
+export const STEM_LETTERS = new Set(['l', 'i', '\u0131', 'I', 'j', '1', '|', '!']);
+export const STEM_MIN_HEIGHT_RATIO = 1.2;
+const X_HEIGHT_LETTERS = new Set('acemnorsuvwxz'.split(''));
+const TALL_LETTERS = new Set('bdfhkl'.split(''));
+
+export interface StemReference {
+  xHeights: number[];
+  tallHeights: number[];
+}
+
+/** Add one known lowercase row's body heights to the stem reference. A row
+ *  whose cells do not line up one to one with its letters says nothing. */
+export function addStemReference(ref: StemReference, line: string, bodyHeights: Array<number | null>): void {
+  const letters = Array.from(line);
+  if (letters.length !== bodyHeights.length) return;
+  letters.forEach((ch, i) => {
+    const h = bodyHeights[i];
+    if (h === null || h <= 0) return;
+    if (X_HEIGHT_LETTERS.has(ch)) ref.xHeights.push(h);
+    else if (TALL_LETTERS.has(ch)) ref.tallHeights.push(h);
+  });
+}
+
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+/** May the accent pass compose this bare letter? True for anything that is not
+ *  a thin stem. A stem passes only when its height, against the sheet's own
+ *  lowercase letters, says the same letter: x-height for i, tall for l. It
+ *  never swaps one letter for another. The rule knows only i and l, so a stem
+ *  in a capital row is never confirmed. */
+export function stemConfirmed(reading: string, bare: string, bodyH: number, ref: StemReference): boolean {
+  if (!STEM_LETTERS.has(reading) && !STEM_LETTERS.has(bare)) return true;
+  const x = median(ref.xHeights);
+  const tall = median(ref.tallHeights);
+  if (x === null || tall === null || bodyH <= 0 || tall < x * STEM_MIN_HEIGHT_RATIO) return false;
+  const toX = Math.abs(bodyH - x);
+  const toTall = Math.abs(bodyH - tall);
+  if (toX === toTall) return false;
+  return bare === (toX < toTall ? 'i' : 'l');
+}
+
 const COMBINING_MARK: Record<AccentMark, string> = {
   acute: '\u0301',
   grave: '\u0300',

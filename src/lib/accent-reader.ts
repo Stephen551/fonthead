@@ -5,15 +5,18 @@
 // shape with classifyMark(), and composes the accented character via NFC.
 
 import {
+  addStemReference,
   classifyMark,
   composeAccent,
   decideRowCase,
   findConnectedShapes,
   MARK_MIN_SHAPE_PIXELS,
+  stemConfirmed,
   type ConnectedShape,
   type MarkBitmap,
   type MarkClassification,
   type RowCaseDecision,
+  type StemReference,
 } from './accent-reader-plan';
 import type { SheetGeometry } from './maker';
 import { UNASSIGNED_CHAR } from './maker-checks';
@@ -39,6 +42,8 @@ export interface AccentCellDetail {
   char: string;
   hasAboveMark: boolean;
   usedWholeCell: boolean;
+  /** The thin stem rule blanked this cell (ADR 0103). */
+  stemBlanked?: boolean;
 }
 
 export interface AccentRowResult {
@@ -388,10 +393,22 @@ export async function readAccentRows(
   let refHeightsComputed = false;
   let capMedianBodyH: number | null = null;
   let lowMedianBodyH: number | null = null;
+  const stemRef: StemReference = { xHeights: [], tallHeights: [] };
 
   const ensureReferenceHeights = () => {
     if (refHeightsComputed) return;
     refHeightsComputed = true;
+    const lowHeights: number[] = [];
+    for (const g of knownLowRowIndices) {
+      const gb = grouped[g];
+      const row = classified[g];
+      if (!gb || row.kind !== 'known') continue;
+      const extracted = extractGroupedRowCells(img, rowCanvas, geom, gb, imgW, imgH, scaleX, scaleY);
+      if (!extracted) continue;
+      const heights = extracted.analyzed.map((c) => c.body?.h ?? null);
+      for (const h of heights) if (h !== null && h > 0) lowHeights.push(h);
+      addStemReference(stemRef, row.line, heights);
+    }
     if (knownCapRowIndices.length === 0 || knownLowRowIndices.length === 0) return;
 
     const capHeights: number[] = [];
@@ -402,17 +419,6 @@ export async function readAccentRows(
       if (!extracted) continue;
       for (const c of extracted.analyzed) {
         if (c.body && c.body.h > 0) capHeights.push(c.body.h);
-      }
-    }
-
-    const lowHeights: number[] = [];
-    for (const g of knownLowRowIndices) {
-      const gb = grouped[g];
-      if (!gb) continue;
-      const extracted = extractGroupedRowCells(img, rowCanvas, geom, gb, imgW, imgH, scaleX, scaleY);
-      if (!extracted) continue;
-      for (const c of extracted.analyzed) {
-        if (c.body && c.body.h > 0) lowHeights.push(c.body.h);
       }
     }
 
@@ -531,7 +537,8 @@ export async function readAccentRows(
           }
 
           const composed = bare && r.mark !== 'unknown' && r.mark !== 'none' ? composeAccent(bare, r.mark) : null;
-          const ch = composed ?? UNASSIGNED_CHAR;
+          const stemBlanked = composed !== null && !stemConfirmed(r.rawText, bare, bodyH, stemRef);
+          const ch = composed === null || stemBlanked ? UNASSIGNED_CHAR : composed;
           chars.push(ch);
           cellDetails.push({
             bare,
@@ -541,6 +548,7 @@ export async function readAccentRows(
             char: ch,
             hasAboveMark: true,
             usedWholeCell: false,
+            stemBlanked,
           });
         } else {
           let ch = UNASSIGNED_CHAR;
