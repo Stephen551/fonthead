@@ -134,6 +134,18 @@ const OVERLAP_FACES = {
   'overlap-italic-parens': { family: 'Georgia', style: 'italic', weight: 400 },
 };
 
+// Fresh sheets for the split rule (ADR 0105): four faces no other sheet uses, two
+// of them with broken strokes (a stencil and an inline face), drawn with no
+// overlap so every split of a one character cell is false. Weight 400 keeps the
+// breaks open: a synthetic bold can close them. Committed before the count ran.
+const SPLIT_FRESH_ROWS = [...ROWS.slice(0, 5), '%"=:;!?÷™', 'MWmw&@#$'];
+const SPLIT_FRESH_FACES = {
+  'split-fresh-stencil': { family: 'Stencil', weight: 400 },
+  'split-fresh-inline-colonna': { family: 'Colonna MT', weight: 400 },
+  'split-fresh-heavy-cooper': { family: 'Cooper Black', weight: 400 },
+  'split-fresh-script-magneto': { family: 'Magneto', weight: 400 },
+};
+
 // Accented tuning sheets: the five standard letter and digit rows followed by
 // four accented Latin rows, spanning serif, script, hand, and mono faces.
 const ACCENT_EXTRA_ROWS = [
@@ -215,6 +227,8 @@ const results = await page.evaluate(
     overlapRows,
     overlapPairs,
     overlapShare,
+    splitFreshFaces,
+    splitFreshRows,
   }) => {
     const made = {};
     const skipped = [];
@@ -417,7 +431,15 @@ const results = await page.evaluate(
       }
       madeOverlap[name] = renderSheet(spec, null, overlapRows, 265, 0.62, overlapPairs);
     }
-    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, madeAccentFresh, madeOverlap, skipped };
+    const madeSplitFresh = {};
+    for (const [name, spec] of Object.entries(splitFreshFaces)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeSplitFresh[name] = renderSheet(spec, null, splitFreshRows);
+    }
+    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, madeAccentFresh, madeOverlap, madeSplitFresh, skipped };
   },
   {
     faces: FACES,
@@ -439,6 +461,8 @@ const results = await page.evaluate(
     overlapRows: OVERLAP_ROWS,
     overlapPairs: OVERLAP_PAIRS,
     overlapShare: OVERLAP_SHARE,
+    splitFreshFaces: SPLIT_FRESH_FACES,
+    splitFreshRows: SPLIT_FRESH_ROWS,
   },
 );
 
@@ -449,7 +473,8 @@ const accentsFreshOnly = process.argv.includes('--accents-fresh-only');
 const logoTitleOnly = process.argv.includes('--logo-title-only');
 const symbolsOnly = process.argv.includes('--symbols-only');
 const overlapOnly = process.argv.includes('--overlap-only');
-const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly || accentsFreshOnly || overlapOnly;
+const splitFreshOnly = process.argv.includes('--split-fresh-only');
+const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly || accentsFreshOnly || overlapOnly || splitFreshOnly;
 const written = [];
 if (!anySubset) {
   for (const [name, b64] of Object.entries(results.made)) {
@@ -503,6 +528,13 @@ if (!anySubset || overlapOnly) {
   for (const [name, b64] of Object.entries(results.madeOverlap)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
     writeFileSync(`${OUT}/${name}.txt`, OVERLAP_ROWS.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+if (!anySubset || splitFreshOnly) {
+  for (const [name, b64] of Object.entries(results.madeSplitFresh)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, SPLIT_FRESH_ROWS.join('\n') + '\n', 'utf8');
     written.push(name);
   }
 }
