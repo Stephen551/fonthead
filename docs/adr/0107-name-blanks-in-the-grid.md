@@ -21,8 +21,10 @@ This changes the interface only. How a sheet is read, how characters are named, 
 - Where a row has a different number of drawings and characters, the grid shows pictures only and says so. It does not guess which character belongs to which drawing.
 - `mergeAccentBands` joins a strip only when the line is all blank or holds a letter with a mark above it. Typing `Ç` first in a blank row therefore stops the rows pairing until the next such letter. The grid keeps the last pairing the sheet had, as long as the number of lines is the same. The owner chose this. The joining rule is unchanged, so the row count alert can still show until such a letter is typed.
 
-**What a box accepts.** One character, in NFC form, stored when the keyboard has finished composing it.
+**What a box accepts.** One character, in NFC form.
 
+- While the keyboard is still composing, one whole letter or digit is stored at once. Some Android keyboards do not finish a composition until the visitor moves on. A bare accent, or anything else, waits until the keyboard has finished.
+- Because of that, a keyboard that builds an accented letter by starting from the plain letter (Vietnamese Telex, for example) stores the plain letter first. The accent buttons and pasting still work there.
 - Refused: a space, an emoji, `□`, and an accent with no letter under it.
 - A character already in the list is refused, with the row it is in.
 - Pasting more than one character uses the first.
@@ -100,4 +102,4 @@ On `accents-test-rounded-comic-x`, naming every blank from the grid alone and bu
 
 - The events say nothing about blanks nobody fills. A visitor who builds with blanks left alone, or leaves, sends no kind, so we cannot tell which kinds people skip. `blank_hold_count` and `blank_build_count` show only that blanks were there.
 - `blank_fill` does not say whether the grid or the text list was used.
-- No real phone was tried. Some Android keyboards compose ordinary letters too, so there a letter may be stored, and the next box reached, only when the keyboard finishes the word.
+- No real phone was tried. Letters that stay in an open composition were tested in desktop Chromium only.

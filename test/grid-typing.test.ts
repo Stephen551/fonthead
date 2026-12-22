@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accentChoices, boxCharacter, findCharacter, typedText, withCell } from '../src/lib/grid-typing';
+import { accentChoices, boxCharacter, findCharacter, isWholeCharacter, typedText, withCell } from '../src/lib/grid-typing';
 
 describe('grid boxes', () => {
   it('takes one character, composed', () => {
@@ -11,6 +11,11 @@ describe('grid boxes', () => {
 
   it('refuses a space, an emoji, □ and a bare accent', () => {
     for (const c of ['', ' ', '\u00a0', '\t', '□', '😀', '⭐', '❤\ufe0f', '1\ufe0f\u20e3', '\u0301']) expect(boxCharacter(c)).toBeNull();
+  });
+
+  it('knows a whole letter or digit from a composition still under way', () => {
+    for (const c of ['ñ', 'n\u0303', 'a', '7', 'ß']) expect(isWholeCharacter(c)).toBe(true);
+    for (const c of ['', '´', '\u0301', '?', '□', 'ab', '´e']) expect(isWholeCharacter(c)).toBe(false);
   });
 
   it('works out what was typed beside the character already there', () => {

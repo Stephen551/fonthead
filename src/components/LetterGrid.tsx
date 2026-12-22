@@ -1,7 +1,7 @@
 import { memo, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { pictureSpan, type DetectedRow, type PictureRow } from '../lib/row-pairing';
-import { accentChoices, boxCharacter, findCharacter, typedText, withCell } from '../lib/grid-typing';
+import { accentChoices, boxCharacter, findCharacter, isWholeCharacter, typedText, withCell } from '../lib/grid-typing';
 import { UNASSIGNED_CHAR } from '../lib/maker-checks';
 
 export interface GridSheet {
@@ -37,6 +37,9 @@ function KeyBox({ char, label, onEnter, onFocus, onKeyDown }: KeyBoxProps) {
   // The text while an accent is being composed, so nothing is stored half done.
   const [draft, setDraft] = useState<string | null>(null);
   const composing = useRef(false);
+  // Set once a letter was taken from an open composition: the rest of that
+  // composition, its compositionend included, has nothing more to say.
+  const taken = useRef(false);
   return (
     <input
       type="text"
@@ -51,18 +54,37 @@ function KeyBox({ char, label, onEnter, onFocus, onKeyDown }: KeyBoxProps) {
       autoComplete="off"
       spellCheck={false}
       onFocus={(e) => {
+        taken.current = false;
         e.currentTarget.select();
         onFocus();
       }}
       onChange={(e) => {
-        if (composing.current || (e.nativeEvent as InputEvent).isComposing) setDraft(e.currentTarget.value);
-        else onEnter(typedText(shown, e.currentTarget.value));
+        if (taken.current) return;
+        const box = e.currentTarget;
+        const text = typedText(shown, box.value);
+        if (!composing.current && !(e.nativeEvent as InputEvent).isComposing) onEnter(text);
+        else if (box.value !== shown && isWholeCharacter(text)) {
+          taken.current = true;
+          setDraft(null);
+          onEnter(text);
+          // Refused, so the focus is still here. Leaving the box ends the
+          // composition, or the next letter would be added to this one.
+          if (document.activeElement === box) {
+            box.blur();
+            box.focus();
+          }
+        } else setDraft(box.value);
       }}
       onCompositionStart={() => {
         composing.current = true;
+        taken.current = false;
       }}
       onCompositionEnd={(e) => {
         composing.current = false;
+        if (taken.current) {
+          taken.current = false;
+          return;
+        }
         const value = e.currentTarget.value;
         setDraft(null);
         if (value !== shown) onEnter(typedText(shown, value));

@@ -23,6 +23,13 @@ export function typedText(before: string, value: string): string {
   return now.endsWith(before) ? now.slice(0, -before.length) : now;
 }
 
+/** Whether text still being composed is already one whole letter or digit. Some
+ * Android keyboards never finish a composition until the visitor moves on. A
+ * bare accent is not whole: its letter is still to come. */
+export function isWholeCharacter(text: string): boolean {
+  return /^[\p{L}\p{N}]$/u.test(text.normalize('NFC'));
+}
+
 /** The lines with one cell set. An empty char puts □ back. */
 export function withCell(lines: string[], row: number, cell: number, char: string): string[] {
   return lines.map((line, ri) => (ri === row ? Array.from(line).map((c, ci) => (ci === cell ? char || UNASSIGNED_CHAR : c)).join('') : line));

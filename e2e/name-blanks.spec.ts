@@ -164,6 +164,35 @@ test('a composed accent is stored once, when it is finished', async ({ page }) =
   await expect(page.getByText(/is already in your list/)).toHaveCount(0);
 });
 
+// Some Android keyboards never commit a letter until the visitor moves on.
+test('a letter left in an open composition is stored once and moves on', async ({ page }) => {
+  await upload(page);
+  await box(page, 6, 1).click();
+  const cdp = await page.context().newCDPSession(page);
+  const compose = (text: string) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await compose('ñ');
+  await expect(box(page, 6, 2)).toBeFocused();
+  await expect(box(page, 6, 1)).toHaveValue('ñ');
+  await expect(box(page, 6, 2)).toHaveValue('');
+  expect((await lines(page))[5]).toBe('ñ' + '□'.repeat(12));
+  await compose('ó');
+  await expect(box(page, 6, 3)).toBeFocused();
+  expect((await lines(page))[5]).toBe('ñó' + '□'.repeat(11));
+
+  // A refused letter does not swallow the one typed after it.
+  await compose('o');
+  await expect(rows(page).nth(5).getByText('o is already in your list, in row 4.', { exact: true })).toBeVisible();
+  await expect(box(page, 6, 3)).toBeFocused();
+  await expect(box(page, 6, 3)).toHaveValue('');
+  await compose('ô');
+  await expect(box(page, 6, 4)).toBeFocused();
+  // Nothing arrives late, in the old boxes or the next one.
+  await page.waitForTimeout(500);
+  await expect(box(page, 6, 4)).toHaveValue('');
+  expect((await lines(page))[5]).toBe('ñóô' + '□'.repeat(10));
+  await expect(page.getByText(/is already in your list/)).toHaveCount(0);
+});
+
 test('at 375 pixels wide the page does not scroll sideways and every box is at least 44 by 44', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await upload(page);

@@ -1835,7 +1835,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                   setReviewGrid({ sheet, open: !gridOpen });
                 }}
                 className="fh-mono" style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ink)', padding: '12px 0', minHeight: 44 }}>Review letters against the sheet</summary>
-              <p className="fh-mono" style={{ fontSize: 11, color: 'var(--ink-soft)', lineHeight: 1.6 }}>Original shape above, assigned key below. Edit the charset rows if a key does not match.</p>
+              <p className="fh-mono" style={{ fontSize: 11, color: 'var(--ink-soft)', lineHeight: 1.6 }}>Type the character you see under each picture.</p>
               {gridOpen && (
                 <LetterGrid
                   key={sheet.url}
