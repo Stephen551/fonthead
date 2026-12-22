@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { actions } from 'astro:actions';
 import {
   waitForEngine,
@@ -47,11 +48,14 @@ import {
 } from '../lib/maker';
 import { BLANK_CHAR_PROBLEM, blankBuildPlan, dropClearsVariationSlots, mappingProblems, parseArmedCharset, sheetRowCount, shortRowCharset, UNASSIGNED_CHAR, variationRowPlan } from '../lib/maker-checks';
 import { buildFailureMessage } from '../lib/build-failure';
+import { BlankFillTracker } from '../lib/blank-fill';
 import { analyticsEventFields, syncAnalyticsExclusion } from '../lib/analytics-session';
 import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
+import LetterGrid from './LetterGrid';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
+import { pairRowsWithLines, type PictureRow } from '../lib/row-pairing';
 import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRows, symbolRowsTallEnough, withMemberBands, type GroupedRow } from '../lib/sheet-reader-plan';
 import { measureGuardedCell } from '../lib/symbol-shape';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
@@ -125,6 +129,8 @@ function track(
     | 'reader_applied'
     | 'blank_hold'
     | 'blank_build'
+    | 'blank_fill'
+    | 'blank_fill_kind'
     | 'download'
     | 'publish_ok',
   meta?: string,
@@ -171,6 +177,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const [fontChecks, setFontChecks] = useState<BuiltFontChecks | null>(null);
   const [builtBlankInfo, setBuiltBlankInfo] = useState<{ named: number; blank: number } | null>(null);
   const builtRowsRef = useRef<string[]>([]);
+  const [blankFill] = useState(() => new BlankFillTracker());
   const builtKindRef = useRef<Kind>('mono');
   const sampleImagesRef = useRef(new WeakSet<HTMLImageElement | ImageBitmap>());
   const [warning, setWarning] = useState('');
@@ -266,6 +273,25 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const parsedCharset = parseCharset(charsetText);
   const detectedRowsForMapping = sheet ? sheetRowCount(sheet.geom.rows.map(r => [r.y0, r.y1]), parsedCharset) : undefined;
   const mappingErrors = mappingProblems(parsedCharset, detectedRowsForMapping);
+  // The review grid's picture row for each line of the list (ADR 0107), and the
+  // last one that worked on this sheet, kept while a row is half filled.
+  const lastPairingRef = useRef<{ sheet: unknown; rows: PictureRow[] } | null>(null);
+  const pairedRows = sheet
+    ? pairRowsWithLines(sheet.geom.rows, parsedCharset, lastPairingRef.current?.sheet === sheet ? lastPairingRef.current.rows : null)
+    : null;
+  if (sheet && pairedRows) lastPairingRef.current = { sheet, rows: pairedRows };
+  // A blank the visitor can type into: one in a row whose pictures match its line.
+  const hasBlankBox = !!pairedRows?.some((row, ri) =>
+    parsedCharset[ri].includes(UNASSIGNED_CHAR) && Array.from(parsedCharset[ri]).length === row.cells.length);
+  // The review grid opens by itself once per sheet, then stays as the visitor
+  // leaves it until another sheet is loaded.
+  const [reviewGrid, setReviewGrid] = useState<{ sheet: unknown; open: boolean } | null>(null);
+  if (sheet && reviewGrid?.sheet !== sheet && (hasBlankBox || shortRowCharset(sheet.geom.rows.map((r) => r.cells.length)))) {
+    setReviewGrid({ sheet, open: true });
+  }
+  const gridOpen = !!sheet && reviewGrid?.sheet === sheet && reviewGrid.open;
+  const gridRef = useRef<HTMLDetailsElement>(null);
+  const buildButtonRef = useRef<HTMLButtonElement>(null);
   const hasVariation = !isColor && naturalVariation && variationNames.some(Boolean);
   const hasSupplement = !isColor && !!supplementName;
   const currentBlankPlan = !isColor && !hasVariation && !hasSupplement && sheetUsedReader
@@ -721,6 +747,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
       const fitScript = !isColor && !!(window as unknown as { __lastTrim?: { script?: boolean } }).__lastTrim?.script;
       track('build_ok', `${kind}${useSupplement ? '+accents' : fitScript ? '+script' : ''}`, buildSource);
       if (runBlankPlan.allowed) track('blank_build');
+      for (const { event, meta } of blankFill.built(rows)) track(event, meta);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       recordFailure(msg, buildSource);
@@ -944,6 +971,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     updateNaturalVariation(false);
     setEditIdx(null);
     setCharsetText(SAMPLE_CHAR_LINES.join('\n')); // the sample is exactly these 3 rows
+    blankFill.start(null);
     run(async () => {
       try {
         await (document as any).fonts.load('700 130px "Anton"');
@@ -962,6 +990,21 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     }, SAMPLE_CHAR_LINES, { source: 'sample' });
   };
 
+  // Every edit of the list, typed in the text box or in the review grid.
+  function editCharset(text: string) {
+    setCharsetText(text);
+    setGuessContradictionAlert('');
+    setMappingConfirmed(false);
+    setKnownSample(false);
+  }
+
+  function nameTheBlanks() {
+    flushSync(() => setReviewGrid({ sheet, open: true }));
+    const box = gridRef.current?.querySelector<HTMLInputElement>('[data-blank]');
+    box?.scrollIntoView({ block: 'center' });
+    box?.focus({ preventScroll: true });
+  }
+
   function rebuild() {
     if (buildBusyRef.current) return;
     const img = lastImgRef.current;
@@ -974,6 +1017,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     if (buildBusyRef.current) return;
     setGuessContradictionAlert('');
     setCharsetText(lines.join('\n'));
+    blankFill.replace(lines);
     setMappingNotice(`Charset set to ${label}. Check the letters against the sheet before publishing.`);
     setMappingConfirmed(false);
     setKnownSample(false);
@@ -1212,6 +1256,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
 
       updateSheetUsedReader(readerUsed);
       setCharsetText(charLines.join('\n'));
+      blankFill.start(charLines);
       buildSourceRef.current = 'upload';
       const shortRows = shortRowCharset(activeCellsPerRow);
       if (readerUsed) {
@@ -1498,6 +1543,24 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const stageStateOf = (i: number): StageState =>
     stageIdx > i ? 'done' : stageIdx === i ? 'active' : 'queued';
 
+  // One build button: below the review grid while it is open, else under the list.
+  const buildButton = (
+    <button
+      ref={buildButtonRef}
+      className="fh-btn fh-btn--ghost"
+      style={{ marginTop: 12 }}
+      disabled={phase === 'working' || (mappingErrors.length > 0 && !currentBlankPlan.allowed)}
+      onClick={rebuild}
+    >
+      {currentBlankPlan.allowed ? 'build without the blank characters' : 'build with this mapping'}
+    </button>
+  );
+  const nameBlanksButton = (
+    <button type="button" className="fh-btn fh-btn--ghost" onClick={nameTheBlanks}>
+      name the blanks
+    </button>
+  );
+
   return (
     <div className="fh-maker-grid">
       {/* left: the sheet / input */}
@@ -1757,52 +1820,41 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             rows={Math.min(10, Math.max(4, parseCharset(charsetText).length))}
             spellCheck={false}
             aria-label="Charset, one row of characters per line"
-            onChange={(e) => {
-              setCharsetText(e.target.value);
-              setGuessContradictionAlert('');
-              setMappingConfirmed(false);
-              setKnownSample(false);
-            }}
+            onChange={(e) => editCharset(e.target.value)}
           />
           <div className="fh-mono" style={{ fontSize: 10.5, color: 'var(--ink-faint)', marginTop: 6, lineHeight: 1.5 }}>
             Match these rows to your sheet, top to bottom and left to right. Include accented letters such as éñüç as one character each. Use a sheet without headings or divider lines.
           </div>
           {mappingNotice && <p className="fh-mono" role="status" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--ink-soft)' }}>{mappingNotice}</p>}
+          {phase === 'idle' && hasBlankBox && nameBlanksButton}
           {sheet && (
-            <details open={!!shortRowCharset(sheet.geom.rows.map(r => r.cells.length))} style={{ marginTop: 12 }}>
-              <summary className="fh-mono" style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ink)', padding: '12px 0', minHeight: 44 }}>Review letters against the sheet</summary>
-              <p className="fh-mono" style={{ fontSize: 11, color: 'var(--ink-soft)', lineHeight: 1.6 }}>Original shape above, assigned key below. Edit the charset rows if a key does not match.</p>
-              {sheet.geom.rows.map((row, ri) => {
-                const chars = Array.from(parseCharset(charsetText)[ri] || '');
-                return <div key={ri} style={{ marginTop: 12 }}>
-                  <div className="fh-mono" style={{ fontSize: 11, marginBottom: 6, color: 'var(--ink-soft)' }}>Row {ri + 1}: {row.cells.length} cells, {chars.length} keys</div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                    {row.cells.map(([x0, x1], ci) => <div key={ci} style={{ width: 44, border: '1px solid var(--line-2)', textAlign: 'center' }}>
-                      <svg role="img" aria-label={`Original shape in row ${ri + 1}, cell ${ci + 1}`} viewBox={`${x0 - 2} ${row.y0 - 2} ${x1 - x0 + 4} ${row.y1 - row.y0 + 4}`} style={{ display: 'block', width: 42, height: 48, background: '#fff' }}>
-                        <image href={sheet.url} width={sheet.w} height={sheet.h} />
-                      </svg>
-                      <span className="fh-mono" aria-label={`Row ${ri + 1}, cell ${ci + 1} maps to ${chars[ci] || 'unassigned'}`} style={{ display: 'block', fontSize: 14, padding: 4, color: !chars[ci] || chars[ci] === '□' ? 'var(--signal)' : 'var(--ink)' }}>{chars[ci] || '□'}</span>
-                    </div>)}
-                  </div>
-                </div>;
-              })}
+            <details ref={gridRef} open={gridOpen} style={{ marginTop: 12 }}>
+              <summary
+                onClick={(e) => {
+                  e.preventDefault();
+                  setReviewGrid({ sheet, open: !gridOpen });
+                }}
+                className="fh-mono" style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ink)', padding: '12px 0', minHeight: 44 }}>Review letters against the sheet</summary>
+              <p className="fh-mono" style={{ fontSize: 11, color: 'var(--ink-soft)', lineHeight: 1.6 }}>Type the character you see under each picture.</p>
+              {gridOpen && (
+                <LetterGrid
+                  key={sheet.url}
+                  sheet={{ url: sheet.url, w: sheet.w, h: sheet.h, rows: sheet.geom.rows }}
+                  paired={pairedRows}
+                  lines={parsedCharset}
+                  onLines={(lines) => editCharset(lines.join('\n'))}
+                  buildButtonRef={buildButtonRef}
+                />
+              )}
             </details>
           )}
+          {gridOpen && buildButton}
           {sheet && (mappingErrors.length > 0 || guessContradictionAlert) && (
             <p role="alert" className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--signal)' }}>
               {mappingErrors.length > 0 ? mappingErrors.join(' ') : guessContradictionAlert}
             </p>
           )}
-          {sheet && (
-            <button
-              className="fh-btn fh-btn--ghost"
-              style={{ marginTop: 12 }}
-              disabled={phase === 'working' || (mappingErrors.length > 0 && !currentBlankPlan.allowed)}
-              onClick={rebuild}
-            >
-              {currentBlankPlan.allowed ? 'build without the blank characters' : 'build with this mapping'}
-            </button>
-          )}
+          {sheet && !gridOpen && buildButton}
         </div>
 
         <div style={{ marginTop: 22 }}>
@@ -2076,9 +2128,12 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                 {builtVariantCount > 0 && ` · natural variation: ${builtVariantCount + 1} sheets`}
               </div>
               {builtBlankInfo && (
+                <>
                 <p className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--warn-ink)', margin: '0 0 14px' }}>
-                  Built with {builtBlankInfo.named} characters. {builtBlankInfo.blank} character{builtBlankInfo.blank === 1 ? ' is' : 's are'} not named yet and {builtBlankInfo.blank === 1 ? 'was' : 'were'} left out. Replace each □ in the list and build again to add them.
+                  Built with {builtBlankInfo.named} characters. {builtBlankInfo.blank} character{builtBlankInfo.blank === 1 ? ' is' : 's are'} not named yet and {builtBlankInfo.blank === 1 ? 'was' : 'were'} left out. Type each one under its picture, then build again to add them.
                 </p>
+                {hasBlankBox && <div style={{ margin: '0 0 14px' }}>{nameBlanksButton}</div>}
+                </>
               )}
 
               {/* glyph inspection grid: every glyph rendered in the built font + health badge */}

@@ -217,3 +217,32 @@ test('a session uploading accents-serif-georgia records Reader ran 1, Reader use
     blank_build_count: 1,
   });
 });
+
+// ADR 0107: filling blanks is counted once per uploaded sheet, on the first build
+// after it, by kind only.
+test('filling blanks and building records one fill and its kinds, and nothing that was typed', async ({ page, baseURL }) => {
+  test.skip(!baseURL?.startsWith('http://localhost:'), 'Reads the local D1');
+  test.setTimeout(240_000);
+  const payloads = collectPayloads(page) as (Payload & { meta?: string })[];
+  const fills = () => payloads.filter((p) => p.event?.startsWith('blank_fill')).map((p) => `${p.event}:${p.meta}`);
+  const built = () => payloads.filter((p) => p.event === 'build_ok').length;
+  await page.goto('/make');
+  await page.locator('#sheet-file').waitFor({ state: 'attached', timeout: 30_000 });
+  await page.locator('#sheet-file').setInputFiles('e2e/fixtures/corpus/accents-serif-georgia.png');
+  await expect.poll(built, { timeout: 150_000 }).toBe(1);
+  await page.getByRole('button', { name: 'name the blanks', exact: true }).click();
+  await page.keyboard.type('ÁÀ?');
+  for (const n of [2, 3]) {
+    await page.getByRole('button', { name: 'build without the blank characters', exact: true }).click();
+    await expect.poll(built, { timeout: 150_000 }).toBe(n);
+  }
+  await expect.poll(fills).toEqual(['blank_fill:some', 'blank_fill_kind:accent', 'blank_fill_kind:symbol']);
+  for (const p of payloads.filter((x) => x.event?.startsWith('blank_fill'))) {
+    expect(Object.keys(p).filter((k) => !['event', 'meta', 'source', 'sessionId', 'firstPage', 'referrer', 'clientBuild'].includes(k))).toEqual([]);
+  }
+  await page.waitForTimeout(500);
+  const rows = localQuery<Record<string, number>>(
+    `SELECT build_ok_count, blank_build_count, blank_fill_count FROM analytics_sessions WHERE session_id = '${payloads[0].sessionId}'`,
+  );
+  expect(rows).toEqual([{ build_ok_count: 3, blank_build_count: 3, blank_fill_count: 1 }]);
+});

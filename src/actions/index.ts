@@ -284,6 +284,8 @@ export const server = {
         'reader_applied',
         'blank_hold',
         'blank_build',
+        'blank_fill',
+        'blank_fill_kind',
         'download',
         'publish_ok',
       ]),
