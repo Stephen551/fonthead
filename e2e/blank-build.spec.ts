@@ -49,7 +49,7 @@ test('1. accents-serif-georgia builds automatically with 54 blanks left out and 
 
   await expect(
     page.getByText(
-      'Built with 62 characters. 54 characters are not named yet and were left out. Replace each □ in the list and build again to add them.',
+      'Built with 62 characters. 54 characters are not named yet and were left out. Type each one under its picture, then build again to add them.',
     ),
   ).toBeVisible();
 

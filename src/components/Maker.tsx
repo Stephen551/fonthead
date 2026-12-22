@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { actions } from 'astro:actions';
 import {
   waitForEngine,
@@ -275,6 +276,18 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     ? pairRowsWithLines(sheet.geom.rows, parsedCharset, lastPairingRef.current?.sheet === sheet ? lastPairingRef.current.rows : null)
     : null;
   if (sheet && pairedRows) lastPairingRef.current = { sheet, rows: pairedRows };
+  // A blank the visitor can type into: one in a row whose pictures match its line.
+  const hasBlankBox = !!pairedRows?.some((row, ri) =>
+    parsedCharset[ri].includes(UNASSIGNED_CHAR) && Array.from(parsedCharset[ri]).length === row.cells.length);
+  // The review grid opens by itself once per sheet, then stays as the visitor
+  // leaves it until another sheet is loaded.
+  const [reviewGrid, setReviewGrid] = useState<{ sheet: unknown; open: boolean } | null>(null);
+  if (sheet && reviewGrid?.sheet !== sheet && (hasBlankBox || shortRowCharset(sheet.geom.rows.map((r) => r.cells.length)))) {
+    setReviewGrid({ sheet, open: true });
+  }
+  const gridOpen = !!sheet && reviewGrid?.sheet === sheet && reviewGrid.open;
+  const gridRef = useRef<HTMLDetailsElement>(null);
+  const buildButtonRef = useRef<HTMLButtonElement>(null);
   const hasVariation = !isColor && naturalVariation && variationNames.some(Boolean);
   const hasSupplement = !isColor && !!supplementName;
   const currentBlankPlan = !isColor && !hasVariation && !hasSupplement && sheetUsedReader
@@ -971,6 +984,21 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     }, SAMPLE_CHAR_LINES, { source: 'sample' });
   };
 
+  // Every edit of the list, typed in the text box or in the review grid.
+  function editCharset(text: string) {
+    setCharsetText(text);
+    setGuessContradictionAlert('');
+    setMappingConfirmed(false);
+    setKnownSample(false);
+  }
+
+  function nameTheBlanks() {
+    flushSync(() => setReviewGrid({ sheet, open: true }));
+    const box = gridRef.current?.querySelector<HTMLInputElement>('[data-blank]');
+    box?.scrollIntoView({ block: 'center' });
+    box?.focus({ preventScroll: true });
+  }
+
   function rebuild() {
     if (buildBusyRef.current) return;
     const img = lastImgRef.current;
@@ -1507,6 +1535,24 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const stageStateOf = (i: number): StageState =>
     stageIdx > i ? 'done' : stageIdx === i ? 'active' : 'queued';
 
+  // One build button: below the review grid while it is open, else under the list.
+  const buildButton = (
+    <button
+      ref={buildButtonRef}
+      className="fh-btn fh-btn--ghost"
+      style={{ marginTop: 12 }}
+      disabled={phase === 'working' || (mappingErrors.length > 0 && !currentBlankPlan.allowed)}
+      onClick={rebuild}
+    >
+      {currentBlankPlan.allowed ? 'build without the blank characters' : 'build with this mapping'}
+    </button>
+  );
+  const nameBlanksButton = (
+    <button type="button" className="fh-btn fh-btn--ghost" onClick={nameTheBlanks}>
+      name the blanks
+    </button>
+  );
+
   return (
     <div className="fh-maker-grid">
       {/* left: the sheet / input */}
@@ -1766,39 +1812,41 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             rows={Math.min(10, Math.max(4, parseCharset(charsetText).length))}
             spellCheck={false}
             aria-label="Charset, one row of characters per line"
-            onChange={(e) => {
-              setCharsetText(e.target.value);
-              setGuessContradictionAlert('');
-              setMappingConfirmed(false);
-              setKnownSample(false);
-            }}
+            onChange={(e) => editCharset(e.target.value)}
           />
           <div className="fh-mono" style={{ fontSize: 10.5, color: 'var(--ink-faint)', marginTop: 6, lineHeight: 1.5 }}>
             Match these rows to your sheet, top to bottom and left to right. Include accented letters such as éñüç as one character each. Use a sheet without headings or divider lines.
           </div>
           {mappingNotice && <p className="fh-mono" role="status" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--ink-soft)' }}>{mappingNotice}</p>}
+          {phase === 'idle' && hasBlankBox && nameBlanksButton}
           {sheet && (
-            <details open={!!shortRowCharset(sheet.geom.rows.map(r => r.cells.length))} style={{ marginTop: 12 }}>
-              <summary className="fh-mono" style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ink)', padding: '12px 0', minHeight: 44 }}>Review letters against the sheet</summary>
+            <details ref={gridRef} open={gridOpen} style={{ marginTop: 12 }}>
+              <summary
+                onClick={(e) => {
+                  e.preventDefault();
+                  setReviewGrid({ sheet, open: !gridOpen });
+                }}
+                className="fh-mono" style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ink)', padding: '12px 0', minHeight: 44 }}>Review letters against the sheet</summary>
               <p className="fh-mono" style={{ fontSize: 11, color: 'var(--ink-soft)', lineHeight: 1.6 }}>Original shape above, assigned key below. Edit the charset rows if a key does not match.</p>
-              <LetterGrid sheet={{ url: sheet.url, w: sheet.w, h: sheet.h, rows: sheet.geom.rows }} paired={pairedRows} lines={parsedCharset} />
+              {gridOpen && (
+                <LetterGrid
+                  key={sheet.url}
+                  sheet={{ url: sheet.url, w: sheet.w, h: sheet.h, rows: sheet.geom.rows }}
+                  paired={pairedRows}
+                  lines={parsedCharset}
+                  onLines={(lines) => editCharset(lines.join('\n'))}
+                  buildButtonRef={buildButtonRef}
+                />
+              )}
             </details>
           )}
+          {gridOpen && buildButton}
           {sheet && (mappingErrors.length > 0 || guessContradictionAlert) && (
             <p role="alert" className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--signal)' }}>
               {mappingErrors.length > 0 ? mappingErrors.join(' ') : guessContradictionAlert}
             </p>
           )}
-          {sheet && (
-            <button
-              className="fh-btn fh-btn--ghost"
-              style={{ marginTop: 12 }}
-              disabled={phase === 'working' || (mappingErrors.length > 0 && !currentBlankPlan.allowed)}
-              onClick={rebuild}
-            >
-              {currentBlankPlan.allowed ? 'build without the blank characters' : 'build with this mapping'}
-            </button>
-          )}
+          {sheet && !gridOpen && buildButton}
         </div>
 
         <div style={{ marginTop: 22 }}>
@@ -2072,9 +2120,12 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
                 {builtVariantCount > 0 && ` · natural variation: ${builtVariantCount + 1} sheets`}
               </div>
               {builtBlankInfo && (
+                <>
                 <p className="fh-mono" style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--warn-ink)', margin: '0 0 14px' }}>
-                  Built with {builtBlankInfo.named} characters. {builtBlankInfo.blank} character{builtBlankInfo.blank === 1 ? ' is' : 's are'} not named yet and {builtBlankInfo.blank === 1 ? 'was' : 'were'} left out. Replace each □ in the list and build again to add them.
+                  Built with {builtBlankInfo.named} characters. {builtBlankInfo.blank} character{builtBlankInfo.blank === 1 ? ' is' : 's are'} not named yet and {builtBlankInfo.blank === 1 ? 'was' : 'were'} left out. Type each one under its picture, then build again to add them.
                 </p>
+                {hasBlankBox && <div style={{ margin: '0 0 14px' }}>{nameBlanksButton}</div>}
+                </>
               )}
 
               {/* glyph inspection grid: every glyph rendered in the built font + health badge */}
