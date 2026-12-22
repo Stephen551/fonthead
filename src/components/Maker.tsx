@@ -50,8 +50,10 @@ import { buildFailureMessage } from '../lib/build-failure';
 import { analyticsEventFields, syncAnalyticsExclusion } from '../lib/analytics-session';
 import BugReport from './BugReport';
 import ReviewPrompt from './ReviewPrompt';
+import LetterGrid from './LetterGrid';
 import { EXTENDED_LATIN_ROWS } from '../lib/charsets';
 import { suggestCharsetLayout } from '../lib/charset-layouts';
+import { pairRowsWithLines, type PictureRow } from '../lib/row-pairing';
 import { classifyRows, evaluateGuessTrust, groupMarkBands, guessContradicted, markTitleBlock, mergePlanWithGuess, nameSymbolRows, symbolRowsTallEnough, withMemberBands, type GroupedRow } from '../lib/sheet-reader-plan';
 import { measureGuardedCell } from '../lib/symbol-shape';
 import { flatBandShare, rgbaToGray, uploadAdvice, type SheetSignals } from '../lib/upload-advice';
@@ -266,6 +268,13 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
   const parsedCharset = parseCharset(charsetText);
   const detectedRowsForMapping = sheet ? sheetRowCount(sheet.geom.rows.map(r => [r.y0, r.y1]), parsedCharset) : undefined;
   const mappingErrors = mappingProblems(parsedCharset, detectedRowsForMapping);
+  // The review grid's picture row for each line of the list (ADR 0107), and the
+  // last one that worked on this sheet, kept while a row is half filled.
+  const lastPairingRef = useRef<{ sheet: unknown; rows: PictureRow[] } | null>(null);
+  const pairedRows = sheet
+    ? pairRowsWithLines(sheet.geom.rows, parsedCharset, lastPairingRef.current?.sheet === sheet ? lastPairingRef.current.rows : null)
+    : null;
+  if (sheet && pairedRows) lastPairingRef.current = { sheet, rows: pairedRows };
   const hasVariation = !isColor && naturalVariation && variationNames.some(Boolean);
   const hasSupplement = !isColor && !!supplementName;
   const currentBlankPlan = !isColor && !hasVariation && !hasSupplement && sheetUsedReader
@@ -1772,20 +1781,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
             <details open={!!shortRowCharset(sheet.geom.rows.map(r => r.cells.length))} style={{ marginTop: 12 }}>
               <summary className="fh-mono" style={{ cursor: 'pointer', fontSize: 12, color: 'var(--ink)', padding: '12px 0', minHeight: 44 }}>Review letters against the sheet</summary>
               <p className="fh-mono" style={{ fontSize: 11, color: 'var(--ink-soft)', lineHeight: 1.6 }}>Original shape above, assigned key below. Edit the charset rows if a key does not match.</p>
-              {sheet.geom.rows.map((row, ri) => {
-                const chars = Array.from(parseCharset(charsetText)[ri] || '');
-                return <div key={ri} style={{ marginTop: 12 }}>
-                  <div className="fh-mono" style={{ fontSize: 11, marginBottom: 6, color: 'var(--ink-soft)' }}>Row {ri + 1}: {row.cells.length} cells, {chars.length} keys</div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                    {row.cells.map(([x0, x1], ci) => <div key={ci} style={{ width: 44, border: '1px solid var(--line-2)', textAlign: 'center' }}>
-                      <svg role="img" aria-label={`Original shape in row ${ri + 1}, cell ${ci + 1}`} viewBox={`${x0 - 2} ${row.y0 - 2} ${x1 - x0 + 4} ${row.y1 - row.y0 + 4}`} style={{ display: 'block', width: 42, height: 48, background: '#fff' }}>
-                        <image href={sheet.url} width={sheet.w} height={sheet.h} />
-                      </svg>
-                      <span className="fh-mono" aria-label={`Row ${ri + 1}, cell ${ci + 1} maps to ${chars[ci] || 'unassigned'}`} style={{ display: 'block', fontSize: 14, padding: 4, color: !chars[ci] || chars[ci] === '□' ? 'var(--signal)' : 'var(--ink)' }}>{chars[ci] || '□'}</span>
-                    </div>)}
-                  </div>
-                </div>;
-              })}
+              <LetterGrid sheet={{ url: sheet.url, w: sheet.w, h: sheet.h, rows: sheet.geom.rows }} paired={pairedRows} lines={parsedCharset} />
             </details>
           )}
           {sheet && (mappingErrors.length > 0 || guessContradictionAlert) && (
