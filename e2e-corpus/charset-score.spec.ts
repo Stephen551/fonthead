@@ -25,7 +25,12 @@ const ACCENT_RANGE_RE = /[\u00c0-\u024f]/;
 const REGRESSION_SET_NAMES = new Set(['extended-latin-sheet', 'tight-extended-latin-sheet']);
 
 function isTuningSheet(name: string): boolean {
-  return name.startsWith('corpus/accents-') && !name.startsWith('corpus/accents-test-');
+  return name.startsWith('corpus/accents-') && !isFreshTestSheet(name) && !isAccentFreshSheet(name);
+}
+
+// Fresh accented test set 2 (ADR 0103).
+function isAccentFreshSheet(name: string): boolean {
+  return name.startsWith('corpus/accents-fresh-');
 }
 
 function isRegressionSheet(name: string, isPrivate: boolean): boolean {
@@ -885,6 +890,7 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
   const tuningEntries = entries.filter((e) => isTuningSheet(e.name));
   const regressionEntries = entries.filter((e) => isRegressionSheet(e.name, e.isPrivate));
   const freshTestEntries = entries.filter((e) => isFreshTestSheet(e.name));
+  const accentFreshEntries = entries.filter((e) => isAccentFreshSheet(e.name));
   const formatSetSummary = (label: string, list: ShadowSheetEntry[]) => {
     const before = sumAccentCounts(list.map((e) => e.accentsCombined));
     const after = sumAccentCounts(list.map((e) => e.accentsWithPass));
@@ -903,6 +909,7 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
     if (layoutX.length > 0) lines.push(formatSetSummary('  TEST LAYOUT X       ', layoutX));
     if (layoutY.length > 0) lines.push(formatSetSummary('  TEST LAYOUT Y       ', layoutY));
   }
+  if (accentFreshEntries.length > 0) lines.push(formatSetSummary('FRESH SET 2 ACCENTS   ', accentFreshEntries));
 
   const loadTimes = entries.map((e) => e.loadMs);
   const readTimes = entries.map((e) => e.readMs);
@@ -942,6 +949,7 @@ function formatShadowReport(entries: ShadowSheetEntry[], elapsedSec: number): st
   if (tuningEntries.length > 0) pushWrongList('WRONG CELLS — TUNING SET', wrongTuning);
   if (regressionEntries.length > 0) pushWrongList('WRONG CELLS — REGRESSION SET', wrongRegression);
   if (freshTestEntries.length > 0) pushWrongList('WRONG CELLS — TEST SET', wrongTest);
+  if (accentFreshEntries.length > 0) pushWrongList('WRONG CELLS — FRESH SET 2', accentFreshEntries.flatMap((e) => e.wrongAccentCells));
 
   const worseAccent = entries.filter((e) => isWorse(e.combinedAccent, e.combined));
   lines.push('');
@@ -967,6 +975,7 @@ const allEntries = [...committedEntries, ...privateEntries].filter((e) => {
   if (activeFilters.has('tuning') && isTuningSheet(e.name)) return true;
   if (activeFilters.has('regression') && isRegressionSheet(e.name, e.isPrivate)) return true;
   if (activeFilters.has('fresh-test') && isFreshTestSheet(e.name)) return true;
+  if (activeFilters.has('accents-fresh') && isAccentFreshSheet(e.name)) return true;
   if (activeFilters.has('symbols-tuning') && symbolSetOf(e.name) === 'tuning') return true;
   if (activeFilters.has('symbols-test') && symbolSetOf(e.name) === 'test') return true;
   if (activeFilters.has('symbols-fresh') && symbolSetOf(e.name) === 'fresh') return true;
@@ -1068,7 +1077,7 @@ test.describe.serial('charset naming scoreboard', () => {
           ? collectWrongAccentCells(entry.name, 'tuning', combinedAccentRows, truthCharRows, accentRows)
           : isRegressionSheet(entry.name, entry.isPrivate)
             ? collectWrongAccentCells(entry.name, 'regression', combinedAccentRows, truthCharRows, accentRows)
-            : isFreshTestSheet(entry.name)
+            : isFreshTestSheet(entry.name) || isAccentFreshSheet(entry.name)
               ? collectWrongAccentCells(entry.name, 'test', combinedAccentRows, truthCharRows, accentRows)
               : [];
 
@@ -1146,6 +1155,7 @@ test.describe.serial('charset naming scoreboard', () => {
         wrongTuning: tuningEntries.flatMap((e) => e.wrongAccentCells),
         wrongRegression: regressionEntries.flatMap((e) => e.wrongAccentCells),
         wrongTest: freshTestEntries.flatMap((e) => e.wrongAccentCells),
+        wrongAccentFresh: shadowEntries.filter((e) => isAccentFreshSheet(e.name)).flatMap((e) => e.wrongAccentCells),
         sheets: shadowEntries,
       };
       writeFileSync(READER_SHADOW_OUT_PATH, JSON.stringify(payload, null, 2) + '\n', 'utf8');
