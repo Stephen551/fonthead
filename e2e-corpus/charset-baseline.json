@@ -332,12 +332,12 @@
     },
     {
       "name": "corpus/symbols-fresh2-mono-courier",
-      "outcome": "WRONG_FLAGGED",
-      "rank": 3,
-      "correct": 0,
-      "blank": 0,
-      "wrong": 94,
-      "makerRows": 8,
+      "outcome": "BLANKS",
+      "rank": 2,
+      "correct": 76,
+      "blank": 18,
+      "wrong": 0,
+      "makerRows": 7,
       "truthRows": 7,
       "alert": "Replace each □ with the character shown in that cell."
     },
@@ -654,12 +654,12 @@
     "sheets": 59,
     "outcomes": {
       "EXACT": 26,
-      "BLANKS": 26,
-      "WRONG_FLAGGED": 7,
+      "BLANKS": 27,
+      "WRONG_FLAGGED": 6,
       "WRONG_SILENT": 0
     },
-    "correct": 3951,
-    "blank": 680,
-    "wrong": 575
+    "correct": 4027,
+    "blank": 698,
+    "wrong": 481
   }
 }

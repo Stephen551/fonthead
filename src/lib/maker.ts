@@ -999,6 +999,7 @@ export function detectGeometry(
     }
     bands = splitBandsAtValleys(inkRowProfile(strict.data, strict.w, strict.h), bands);
   }
+  if (!isColor) bands = joinLowFlatBands(bands, bin.data, bin.w);
   const rows = bands.map(([y0, y1]) => {
     let cells: [number, number][] = [];
     try {
@@ -1356,6 +1357,45 @@ export function mergeSliverBands(bands: number[][]): number[][] {
   }
 }
 
+// Low flat band join (ADR 0102): an underscore drawn below everything else in
+// its row reads as a row of its own. Measured on every committed sheet. Do not tune.
+export const LOW_BAND_MAX_CELLS = 3;
+export const LOW_BAND_MAX_CELL_FLATNESS = 0.3; // ·cell width, the height of its ink
+export const LOW_BAND_MAX_HEIGHT_RATIO = 0.25; // ·height of the row above
+
+/** Pure: join a thin band of a few flat marks to the row above it when it sits
+ *  nearer that row than the one below. A band under any of that row's own cells
+ *  is an underline, not a character of the row, so it is left alone. */
+export function joinLowFlatBands(bands: number[][], data: Uint8ClampedArray | Uint8Array, w: number): number[][] {
+  const out: number[][] = [];
+  bands.forEach(([y0, y1], i) => {
+    const above = out[out.length - 1];
+    const gapAbove = above ? y0 - above[1] : Infinity;
+    const gapBelow = i < bands.length - 1 ? bands[i + 1][0] - y1 : Infinity;
+    if (above && y1 - y0 <= (above[1] - above[0]) * LOW_BAND_MAX_HEIGHT_RATIO && gapAbove < gapBelow) {
+      const cells = sliceRunsInBand(data, w, y0, y1);
+      const inkHeight = ([x0, x1]: number[]) => {
+        let top = -1, bottom = -1;
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+          if (data[(y * w + x) * 4] === 0) { if (top < 0) top = y; bottom = y; break; }
+        }
+        return bottom - top + 1;
+      };
+      const rowCells = sliceRunsInBand(data, w, above[0], above[1]);
+      if (
+        cells.length >= 1 && cells.length <= LOW_BAND_MAX_CELLS &&
+        cells.every((c) => inkHeight(c) <= (c[1] - c[0]) * LOW_BAND_MAX_CELL_FLATNESS) &&
+        !cells.some(([a, b]) => rowCells.some(([c, d]) => a < d && c < b))
+      ) {
+        above[1] = y1;
+        return;
+      }
+    }
+    out.push([y0, y1]);
+  });
+  return out;
+}
+
 function sliceRunsInBand(data: Uint8ClampedArray | Uint8Array, w: number, y0: number, y1: number): number[][] {
   const runs: number[][] = [];
   let inInk = false, start = 0;
@@ -1622,7 +1662,7 @@ export async function traceSheet(
     bin = TC.binarizeFull(src, iw, ih, effOpts.threshold, effOpts.invert, wFloor);
     bands = mergeSliverBands(TC.detectRowsInBinary(bin.data, bin.w, bin.h) as number[][]);
   }
-  bands = mergeAccentBands(bands, rowChars);
+  bands = mergeAccentBands(joinLowFlatBands(bands, bin.data, bin.w), rowChars);
   if (bands.length > lines.length) {
     bands = reconcileRowBands(bands, bin.data, bin.w, lines);
   }
