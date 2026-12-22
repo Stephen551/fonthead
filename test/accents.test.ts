@@ -46,7 +46,7 @@ describe('accented Latin input and placement', () => {
   it('lets an all-blank line absorb a thin accent band above it without swallowing tall or below bands', () => {
     const withThinAbove = [[0, 100], [150, 165], [185, 285]];
     expect(mergeAccentBands(withThinAbove, ['ABC', '□□□'])).toEqual([[0, 100], [150, 285]]);
-    // Does not absorb a tall band above it (height 70 > 0.55 * 100).
+    // Does not absorb a tall band above it (height 70 > 0.6 * 100).
     const withTallAbove = [[0, 100], [120, 190], [200, 300]];
     expect(mergeAccentBands(withTallAbove, ['ABC', '□□□'])).toEqual(withTallAbove);
     // Does not absorb a thin band below it.

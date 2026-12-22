@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MARK_PRESET_ROWS, SPLIT_ALPHABET_ROWS, SYMBOL_PRESET_ROWS } from '../src/lib/charsets';
 import { DEFAULT_CHAR_LINES, guessCharsetDetail, guessCharsetFromRows } from '../src/lib/maker';
 import { UNASSIGNED_CHAR } from '../src/lib/maker-checks';
+import { mergeAccentBands } from '../src/lib/accents';
 import { classifyRows, groupMarkBands, mergePlanWithGuess } from '../src/lib/sheet-reader-plan';
 import { guessContradicted } from '../src/lib/sheet-reader-plan';
 import {
@@ -16,6 +17,24 @@ import type { ClassifiedRow, DetectedRowBand } from '../src/lib/sheet-reader-pla
 const blanks = (n: number) => UNASSIGNED_CHAR.repeat(n);
 
 describe('groupMarkBands', () => {
+  // Bands from corpus/accents-test-rounded-comic-y (ADR 0106): the second mark
+  // band is 0.556 of its letter row's height.
+  it('joins an accent band just over half the height of its letters, as the font build does', () => {
+    const raw = [[150, 189, 12], [194, 316, 13], [444, 489, 14], [497, 578, 14], [724, 764, 12], [767, 902, 13], [1013, 1181, 14]];
+    const rows = [[150, 316], [444, 578], [724, 902], [1013, 1181]];
+    const grouped = groupMarkBands(raw.map(([y0, y1, cells]) => ({ y0, y1, cells })));
+    expect(grouped.map((b) => [b.y0, b.y1])).toEqual(rows);
+    expect(grouped.map((b) => b.cells)).toEqual([13, 14, 13, 14]);
+    const built = mergeAccentBands(raw.map(([y0, y1]) => [y0, y1]), grouped.map((b) => blanks(b.cells)));
+    expect(built).toEqual(rows);
+  });
+
+  // The closest pair the rule must leave alone, from smooth-script-sheet.
+  it('leaves a band three quarters the height of the row below', () => {
+    const raw = [{ y0: 0, y1: 140, cells: 10 }, { y0: 195, y1: 380, cells: 13 }];
+    expect(groupMarkBands(raw)).toEqual(raw);
+  });
+
   it('joins thin detached accent bands with the letter row directly below them', () => {
     const raw: [number, number, number][] = [
       [153, 292, 3],
