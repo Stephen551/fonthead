@@ -124,8 +124,10 @@ Two of the four sheets fail a typography gate in `corpus.spec.ts`. The rule is n
 
 | Sheet | Gate | Pair | Measured | Limit | Cause |
 |---|---|---|---:|---:|---|
-| `split-fresh-inline-colonna` | capOverhang | `Tu` | 147 | 60 | The maker kerns the pair by its full 250 units |
+| `split-fresh-inline-colonna` | capOverhang | `Tu` | 147 | 60 | The `u` stops 9 units below the arm of the `T`, so the kerning guard sees only the stem and allows the full 250 unit pull |
 | `split-fresh-script-magneto` | crosser | `VA` | 285 | 260 | The long lead-in stroke of `A` runs across `V`; no kerning is applied |
+
+The owner approved adding both to `KNOWN_TYPOGRAPHY_FAILURES`. No limit changed, and each entry fails the test if its sheet starts passing. Colonna MT has the same cause as Lucida Console ([ADR 0104](0104-tucked-pair-kerning.md)), so the two are to be fixed together. The check tried there acts only when less than 10 units of air are left. Colonna's `Tu` keeps 20.6, so that check would not have caught it.
 
 ## Options that were put to the owner
 

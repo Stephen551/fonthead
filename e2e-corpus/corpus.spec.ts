@@ -41,7 +41,7 @@ const EXPECTED_HELD = new Set([
 // measured when it was first seen. For that sheet the gate is asserted to still
 // fail, so an entry has to be removed once the cause is fixed. Every other gate
 // still applies to the sheet, and no limit changes.
-const KNOWN_TYPOGRAPHY_FAILURES = new Map<string, { gate: 'capOverhang'; worstPair: string; measured: number; limit: number; firstSeen: string; cause: string }>([
+const KNOWN_TYPOGRAPHY_FAILURES = new Map<string, { gate: 'capOverhang' | 'crosser'; worstPair: string; measured: number; limit: number; firstSeen: string; cause: string }>([
   [
     'symbols-fresh3-mono-lucida',
     {
@@ -51,6 +51,29 @@ const KNOWN_TYPOGRAPHY_FAILURES = new Map<string, { gate: 'capOverhang'; worstPa
       limit: 60,
       firstSeen: '16ff2cd',
       cause: 'Lucida Console kerning: the T and r weld. Not caused by the symbol work (ADR 0101).',
+    },
+  ],
+  [
+    'split-fresh-inline-colonna',
+    {
+      gate: 'capOverhang',
+      worstPair: 'Tu',
+      measured: 147,
+      limit: 60,
+      firstSeen: '0451660',
+      cause:
+        'Colonna MT kerning: the u slides under the arm of the T. Same cause as the symbols-fresh3-mono-lucida entry (ADR 0104), so the two are fixed together. Not caused by the split rule (ADR 0105).',
+    },
+  ],
+  [
+    'split-fresh-script-magneto',
+    {
+      gate: 'crosser',
+      worstPair: 'VA',
+      measured: 285,
+      limit: 260,
+      firstSeen: '0451660',
+      cause: 'Magneto: the long lead-in stroke of the A runs across the V, with no kerning applied. Not caused by the split rule (ADR 0105).',
     },
   ],
 ]);
@@ -1079,10 +1102,21 @@ for (const sheet of sheets) {
 
     expect(m.glyphs, 'built glyph count').toBeGreaterThanOrEqual(60);
     expect(m.structural.depth, `structural fusion (worst pair ${m.structural.worst})`).toBeLessThanOrEqual(isConnect ? STRUCTURAL_MAX_CONNECT : STRUCTURAL_MAX);
-    expect(m.crosser.depth, `crosser over-kern (worst pair ${m.crosser.worst})`).toBeLessThanOrEqual(CROSSER_MAX);
+    const knownFailure = KNOWN_TYPOGRAPHY_FAILURES.get(sheet.name);
+    if (knownFailure?.gate === 'crosser') {
+      console.log(
+        `CORPUS | ${sheet.name.padEnd(24)} | known typography failure: crosser over-kern ${m.crosser.depth}(${m.crosser.worst}) ` +
+          `against ${CROSSER_MAX}; first seen at ${knownFailure.firstSeen} as ${knownFailure.measured}(${knownFailure.worstPair}). ${knownFailure.cause}`,
+      );
+      expect(
+        m.crosser.depth,
+        `${sheet.name} now passes the crosser over-kern gate: remove it from KNOWN_TYPOGRAPHY_FAILURES`,
+      ).toBeGreaterThan(CROSSER_MAX);
+    } else {
+      expect(m.crosser.depth, `crosser over-kern (worst pair ${m.crosser.worst})`).toBeLessThanOrEqual(CROSSER_MAX);
+    }
     // Cap-zone over-kern only makes sense for upright faces; a script cap
     // legitimately swashes into the cap/ascender zone this metric watches.
-    const knownFailure = KNOWN_TYPOGRAPHY_FAILURES.get(sheet.name);
     if (!trim?.script && !isConnect) {
       if (knownFailure?.gate === 'capOverhang') {
         console.log(
@@ -1096,7 +1130,7 @@ for (const sheet of sheets) {
       } else {
         expect(m.capOverhang.depth, `cap over-kern weld (worst pair ${m.capOverhang.worst})`).toBeLessThanOrEqual(CAP_OVERHANG_MAX);
       }
-    } else if (knownFailure) {
+    } else if (knownFailure?.gate === 'capOverhang') {
       throw new Error(`${sheet.name} is in KNOWN_TYPOGRAPHY_FAILURES, but its gate does not run for this face`);
     }
     expect(m.rhythmSd, 'pair-gap rhythm spread').toBeLessThanOrEqual(RHYTHM_SD_MAX);
