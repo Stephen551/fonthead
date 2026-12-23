@@ -536,7 +536,11 @@
       const featureOpts = opts.features;
       const kernStrength = (typeof featureOpts.kerningStrength === 'number')
         ? featureOpts.kerningStrength : 1.0;
-      if (featureOpts.connectKern && glyphs && glyphs.length > 0
+      if (Array.isArray(featureOpts.pairAdjustments)) {
+        /* leaning and script alphabets: the page already worked out every pair
+           with the letters stood upright (ADR 0108). Use those as they are. */
+        computedKernPairs = featureOpts.pairAdjustments;
+      } else if (featureOpts.connectKern && glyphs && glyphs.length > 0
           && typeof analyzeConnectKern === 'function') {
         /* connected cursive: even every pair to one gap + break descender
            collisions, instead of the tighten-only tight-pair canon. */

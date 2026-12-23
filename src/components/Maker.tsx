@@ -708,7 +708,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
         ...rep.filter(g => g.status === 'excluded').map(g => g.char),
         ...(runBlankPlan.allowed ? [UNASSIGNED_CHAR] : []),
       ];
-      const checks = inspectBuiltFont(res.otf!, rows, !isColor && (connect || italic), excludedForCheck);
+      const checks = inspectBuiltFont(res.otf!, rows, !isColor && (connect || italic), excludedForCheck, res.lean !== undefined);
       const trustedSample = sample && JSON.stringify(rows) === JSON.stringify(SAMPLE_CHAR_LINES);
       builtRowsRef.current = rows.slice();
       builtKindRef.current = kind;
@@ -927,7 +927,7 @@ export default function Maker({ signedIn = false }: { signedIn?: boolean }) {
     setRowErr('');
     try {
       const r = await editMonoRow(rowIndex, slicer, family, traceOpts, spacing, connect ? false : trimFlourishes, connect, undefined, undefined, connect && smoothJoins, italic && !connect ? 'Italic' : 'Regular', sheetIndex);
-      setFontChecks(inspectBuiltFont(r.result.otf!, builtRowsRef.current, connect || italic, builtBlankInfo ? [UNASSIGNED_CHAR] : []));
+      setFontChecks(inspectBuiltFont(r.result.otf!, builtRowsRef.current, connect || italic, builtBlankInfo ? [UNASSIGNED_CHAR] : [], r.result.lean !== undefined));
       setMappingConfirmed(false);
       setKnownSample(false);
       setPublishedId(null);

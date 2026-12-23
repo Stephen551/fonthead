@@ -146,6 +146,16 @@ const SPLIT_FRESH_FACES = {
   'split-fresh-script-magneto': { family: 'Magneto', weight: 400 },
 };
 
+// Fresh sheets for leaning spacing (ADR 0108): two plain italics and two scripts,
+// in faces no other sheet uses, with the standard rows. Committed before the
+// method was written.
+const LEAN_FRESH_FACES = {
+  'lean-fresh-italic-palatino': { family: 'Palatino Linotype', style: 'italic', weight: 400 },
+  'lean-fresh-italic-constantia': { family: 'Constantia', style: 'italic', weight: 400 },
+  'lean-fresh-script-freestyle': { family: 'Freestyle Script', weight: 400 },
+  'lean-fresh-script-french': { family: 'French Script MT', weight: 400 },
+};
+
 // Accented tuning sheets: the five standard letter and digit rows followed by
 // four accented Latin rows, spanning serif, script, hand, and mono faces.
 const ACCENT_EXTRA_ROWS = [
@@ -229,6 +239,7 @@ const results = await page.evaluate(
     overlapShare,
     splitFreshFaces,
     splitFreshRows,
+    leanFreshFaces,
   }) => {
     const made = {};
     const skipped = [];
@@ -439,7 +450,15 @@ const results = await page.evaluate(
       }
       madeSplitFresh[name] = renderSheet(spec, null, splitFreshRows);
     }
-    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, madeAccentFresh, madeOverlap, madeSplitFresh, skipped };
+    const madeLeanFresh = {};
+    for (const [name, spec] of Object.entries(leanFreshFaces)) {
+      if (!hasFace(spec.family)) {
+        skipped.push(name);
+        continue;
+      }
+      madeLeanFresh[name] = renderSheet(spec, null);
+    }
+    return { made, madeTitled, madeLogo, madeSymbols, madeAccents, madeAccentTests, madeAccentFresh, madeOverlap, madeSplitFresh, madeLeanFresh, skipped };
   },
   {
     faces: FACES,
@@ -463,6 +482,7 @@ const results = await page.evaluate(
     overlapShare: OVERLAP_SHARE,
     splitFreshFaces: SPLIT_FRESH_FACES,
     splitFreshRows: SPLIT_FRESH_ROWS,
+    leanFreshFaces: LEAN_FRESH_FACES,
   },
 );
 
@@ -474,7 +494,8 @@ const logoTitleOnly = process.argv.includes('--logo-title-only');
 const symbolsOnly = process.argv.includes('--symbols-only');
 const overlapOnly = process.argv.includes('--overlap-only');
 const splitFreshOnly = process.argv.includes('--split-fresh-only');
-const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly || accentsFreshOnly || overlapOnly || splitFreshOnly;
+const leanFreshOnly = process.argv.includes('--lean-fresh-only');
+const anySubset = titledOnly || logoTitleOnly || symbolsOnly || accentsOnly || accentsTestOnly || accentsFreshOnly || overlapOnly || splitFreshOnly || leanFreshOnly;
 const written = [];
 if (!anySubset) {
   for (const [name, b64] of Object.entries(results.made)) {
@@ -535,6 +556,13 @@ if (!anySubset || splitFreshOnly) {
   for (const [name, b64] of Object.entries(results.madeSplitFresh)) {
     writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
     writeFileSync(`${OUT}/${name}.txt`, SPLIT_FRESH_ROWS.join('\n') + '\n', 'utf8');
+    written.push(name);
+  }
+}
+if (!anySubset || leanFreshOnly) {
+  for (const [name, b64] of Object.entries(results.madeLeanFresh)) {
+    writeFileSync(`${OUT}/${name}.png`, Buffer.from(b64, 'base64'));
+    writeFileSync(`${OUT}/${name}.txt`, ROWS.join('\n') + '\n', 'utf8');
     written.push(name);
   }
 }
