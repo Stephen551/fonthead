@@ -15,6 +15,7 @@ import { chooseAutoSpacing, hasStraightUprightStems, type SpacingSample } from '
 import { latinAccent, charsetCharacters, validateCharset, mergeAccentBands, hasCombiningMark, isExpectedAccentMark } from './accents';
 import { assignAccentMarks, type AccentOwnership } from './accent-marks';
 import { repairSupplementDescenders } from './supplement-repair';
+import { flattenPath, spaceLeaning, uprightExtent, type PairAdjustment } from './lean-spacing';
 import { shortRowCharset, spacingProblems, UNASSIGNED_CHAR } from './maker-checks';
 import { EXTENDED_LATIN_ROWS } from './charsets';
 
@@ -294,6 +295,8 @@ export function matchSupplementSize(
 
 export interface FontResult {
   joinFit?: 'compact' | 'smooth' | 'standard';
+  /** Degrees the alphabet leans, when it was spaced stood upright (ADR 0108). */
+  lean?: number;
   otf?: Uint8Array;
   ttf?: Uint8Array;
   woff?: Uint8Array;
@@ -1140,7 +1143,7 @@ export interface BuiltFontChecks {
 
 /** Check the compiled font, not just the pre-build geometry. Excluded glyphs
  * are deliberate edits; any other missing mapped character blocks publish. */
-export function inspectBuiltFont(bytes: Uint8Array, rows: string[], intentionalOverlap = false, excluded: string[] = []): BuiltFontChecks {
+export function inspectBuiltFont(bytes: Uint8Array, rows: string[], intentionalOverlap = false, excluded: string[] = [], lean?: number): BuiltFontChecks {
   const font = w().opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   const expected = [...new Set(rows.join(''))].filter(c => !excluded.includes(c));
   const missing = expected.filter(c => {
@@ -1155,8 +1158,11 @@ export function inspectBuiltFont(bytes: Uint8Array, rows: string[], intentionalO
       continue;
     }
     const box = glyph.getBoundingBox();
+    // A letter spaced stood upright is judged that way: leaning past its own
+    // width is not a fault.
+    const { left, right } = lean === undefined ? { left: box.x1, right: box.x2 } : uprightExtent(flattenPath(glyph.path.commands), lean);
     metrics.push({ char: glyph.unicode ? String.fromCodePoint(glyph.unicode) : glyph.name,
-      advance: glyph.advanceWidth, left: box.x1, right: box.x2 });
+      advance: glyph.advanceWidth, left, right });
   }
   return { missing, spacing: spacingProblems(metrics, font.unitsPerEm, intentionalOverlap) };
 }
@@ -2359,6 +2365,28 @@ function fitCompleteOutlines(glyphs: Glyph[], padPx: number): Glyph[] {
     return { ...g, paths: g.paths.map(p => translatePathX(p, padPx - bb.x1)),
       cellW: bb.x2 - bb.x1 + padPx * 2 };
   });
+}
+
+/** Space a leaning or script alphabet with its letters stood upright (ADR 0108).
+ * Only positions and widths change, never a drawing. Null when there is no H or x
+ * to measure heights from. */
+function fitLeaning(glyphs: Glyph[], pct: number, upm: number): { glyphs: Glyph[]; lean: number; pairs: PairAdjustment[] } | null {
+  // The engine's own scale, for a 1000 unit em.
+  const scale = 800 / w().measureGlyphBounds(glyphs).maxAsc;
+  const spaced = spaceLeaning(glyphs.map(g => ({
+    char: g.char,
+    contours: flattenPath(w().svgPathToOpentypePath(g.paths.join(' '),
+      (x: number, y: number) => [x * scale, (g.baselineYInCell - y) * scale], false).commands),
+  })), pct);
+  if (!spaced) return null;
+  return {
+    lean: spaced.lean,
+    pairs: spaced.pairs.map(p => ({ ...p, value: Math.round(p.value * upm / 1000) })),
+    glyphs: glyphs.map(g => {
+      const place = spaced.placements.get(g.char.normalize('NFC'));
+      return place ? { ...g, paths: g.paths.map(p => translatePathX(p, place.shift / scale)), cellW: place.advance / scale } : g;
+    }),
+  };
 }
 
 /** Re-fit glyphs on their dense ink body: the advance becomes body + 2*pad,
@@ -4321,6 +4349,7 @@ export async function buildFont(glyphs: Glyph[], opts: BuildOpts, onProgress?: P
   let spaceAdvance: number | undefined;
   let uprightSpacing = false;
   let protectSpacingBounds = false;
+  let leaning: ReturnType<typeof fitLeaning> = null;
   let styleOut = opts.style ?? 'Regular';
   // Set when connectGlyphs fires the entry-reach normalization: the placement
   // already carries the rhythm (even body gaps, deliberate connector bridges),
@@ -4522,14 +4551,18 @@ export async function buildFont(glyphs: Glyph[], opts: BuildOpts, onProgress?: P
     flags.tightAdvance = false;
     onProgress?.('trim', 'flourish overhang · body advances');
     const fit = trimGlyphOverhangs(glyphs, bodyPadPx(glyphs, spacingPct), { padAll: true, autoSpacing: !!autoSpacing });
-    glyphsIn = fit.glyphs;
+    // Trimming reads a leaning stroke as a tail and lets letters collide, so an
+    // alphabet it classes as script is spaced stood upright instead.
+    if (fit.script) leaning = fitLeaning(glyphs, spacingPct, opts.upm ?? 1000);
+    glyphsIn = leaning?.glyphs ?? fit.glyphs;
     uprightSpacing = !!fit.upright;
     protectSpacingBounds = !!fit.conservative;
     // script overhangs sweep into the word space; widen it so word breaks
     // survive (the engine default is 0.28em)
-    if (fit.script) spaceAdvance = 0.38;
+    if (fit.script && !leaning) spaceAdvance = 0.38;
     // diagnostics hook (harmless), mirrors __lastBuild
     (globalThis as unknown as { __lastTrim?: object }).__lastTrim = { script: fit.script, trimmed: fit.trimmed, upright: !!fit.upright };
+    (globalThis as unknown as { __lastLean?: object | null }).__lastLean = leaning && { degrees: leaning.lean, pairs: leaning.pairs.length };
   } else if (autoSpacing) {
     glyphsIn = fitCompleteOutlines(glyphs, bodyPadPx(glyphs, spacingPct));
     flags.useCellWidth = true;
@@ -4567,6 +4600,7 @@ export async function buildFont(glyphs: Glyph[], opts: BuildOpts, onProgress?: P
       kerning: !smoothJoins,
       kernAllLetters: uprightSpacing,
       kernProtectBounds: protectSpacingBounds,
+      pairAdjustments: leaning?.pairs,
       connectKern: opts.connect && !smoothJoins ? (connectBridged ? { bridgedPlacement: true } : {}) : undefined,
       naturalVariation: opts.naturalVariation ? true : undefined,
       joinAltRights: seamAltRights,
@@ -4589,7 +4623,7 @@ export async function buildFont(glyphs: Glyph[], opts: BuildOpts, onProgress?: P
     }
   }
   await assertValid(otf);
-  return { otf, ttf, woff2, joinFit, _hinting: raw._hinting };
+  return { otf, ttf, woff2, joinFit, lean: leaning?.lean, _hinting: raw._hinting };
 }
 
 // ---- sample sheet + download ----------------------------------------------

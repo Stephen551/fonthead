@@ -65,17 +65,6 @@ const KNOWN_TYPOGRAPHY_FAILURES = new Map<string, { gate: 'capOverhang' | 'cross
         'Colonna MT kerning: the u slides under the arm of the T. Same cause as the symbols-fresh3-mono-lucida entry (ADR 0104), so the two are fixed together. Not caused by the split rule (ADR 0105).',
     },
   ],
-  [
-    'split-fresh-script-magneto',
-    {
-      gate: 'crosser',
-      worstPair: 'VA',
-      measured: 285,
-      limit: 260,
-      firstSeen: '0451660',
-      cause: 'Magneto: the long lead-in stroke of the A runs across the V, with no kerning applied. Not caused by the split rule (ADR 0105).',
-    },
-  ],
 ]);
 
 // The exact sentence, as in e2e/guess-guard.spec.ts.

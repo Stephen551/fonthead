@@ -1,5 +1,6 @@
 ﻿import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { openFont } from './pair-gap';
 
 // Skip the maker onboarding modal so it does not block the flow. This spec tests
 // GPOS auto-kerning, which connect mode turns off, so disable connect auto-detect
@@ -17,8 +18,8 @@ test.beforeEach(async ({ page }) => {
 
 // GPOS auto-kerning. Two truths under test: an upright face gets a real
 // cross-browser GPOS kern table that the browser applies (AVATAR pulls
-// together), and a script face whose swash overhangs already overlap
-// declines to double-kern (widths identical with kerning on or off).
+// together), and on a script face with swash overhangs kerning never pushes one
+// letter onto the next.
 
 function sfntTags(p: string): string[] {
   const b = readFileSync(p);
@@ -89,8 +90,13 @@ test('a script face with swash overhangs does not get double-kerned', async ({ p
   await expect(page.getByRole('button', { name: 'download otf' })).toBeVisible({ timeout: 120_000 });
   const otf = await downloadFmt(page, 'otf', 'chancery.otf');
 
-  // the overhang-aware analyzer sees the built-in overlap and emits nothing
-  // (or close to it): kerning on must not visibly move the line
-  const w = await kernWidths(page, otf);
-  expect(Math.abs(w.on - w.off)).toBeLessThanOrEqual(w.off * 0.01);
+  // A leaning sheet carries the pair adjustments of ADR 0108, so kerning does
+  // move the line. What must hold is that no capital lands on its neighbor.
+  await kernWidths(page, otf); // Chrome accepts the font
+  const font = openFont(otf);
+  for (const pair of ['To', 'AV', 'VA', 'AT', 'TA', 'AR', 'Wa', 'Ta', 'Yo', '12', '34']) {
+    expect(font.gap(pair), pair).toBeGreaterThan(0);
+  }
+  // and r followed by n does not close into an m
+  expect(font.inkWidth('rn')).toBeGreaterThan(font.inkWidth('m') * 1.1);
 });
