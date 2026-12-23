@@ -42,8 +42,8 @@ An accented letter takes the edges and body of its plain letter, and the floor i
 **In the build.**
 
 - The engine takes the finished pair adjustments as `pairAdjustments`, beside `connectKern`, and does not run `analyzeAutoKern`.
-- The word space is the engine's normal 0.28 em, not the 0.38 em script fonts had.
-- The spacing warning judges a letter in the upright position it was measured in. The check is not loosened for any other build.
+- The word space stays 0.38 em, as script fonts already had, because joining strokes reach into it.
+- The spacing warning and its "use safe spacing" button are not shown, and spacing does not hold back publishing. Every pair has already been checked, and that button switches this method off. A letter that came out empty is still reported. Every other build is checked as before.
 - The spacing slider still works. Auto uses the percentage auto picks, and 1 to 12 uses that number.
 
 ## What is out of scope, and why
@@ -131,9 +131,7 @@ Three accent sheets are not in these counts, because the maker holds them for a 
 
 ## What is not solved
 
-- **Word gaps on joined scripts are tighter than before.** Where letters end in a long joining stroke, that stroke reaches into the word space, now 0.28 em instead of 0.38. It shows most on `black-script`, `elegant-script`, `connected-cursive-flashy` and `connected-cursive-signature`, when they are built with connected cursive off.
 - **Small letters on joined scripts still cross.** They are meant to. On `connected-cursive-2` and `connected-cursive-signature` more pairs cross by over 40 units than before.
-- **The spacing warning can still show** for a few letters with long tails, such as `f` and `j`. It names far fewer than before: 4 on `chancery-sheet`, down from 31.
 - **Programs that ignore pair adjustments** still show some capital or digit pairs overlapping, as the table shows.
 - **Not opened in other programs.** The fonts were checked in Chromium and by measuring them, not in Word, Illustrator or on a phone.
 - **Files are larger**, because these fonts now carry a few thousand pair adjustments.

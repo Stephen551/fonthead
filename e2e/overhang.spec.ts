@@ -66,6 +66,9 @@ test('flourish overhang fits a chancery sheet on body advances by default', asyn
   for (const pair of ['TH', 'HE', 'EN', 'ND', 'NG', 'AV', 'VA', 'Wa', 'To', 'Ch', 'Gh', '12', '23', '34', '56', '78', '89']) {
     expect(onFont.gap(pair), pair).toBeGreaterThan(0);
   }
+  // a script face gets the wider word space so swash overhangs cannot eat
+  // word breaks (0.38em vs the 0.28em default)
+  expect(onFont.width(' ')).toBe(380);
   // r followed by n stays wider than an m
   expect(onFont.inkWidth('rn')).toBeGreaterThan(onFont.inkWidth('m') * 1.1);
   // and the swash tails still leave no dead air: text sets tighter than with

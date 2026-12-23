@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { flattenPath, leanDegrees, MAX_ADJUSTMENTS, MIN_ADJUSTMENT, spaceLeaning, splitSteps, uprightExtent, type LeanOutline, type LeanSpacing, type Point } from '../src/lib/lean-spacing';
+import { flattenPath, leanDegrees, MAX_ADJUSTMENTS, MIN_ADJUSTMENT, spaceLeaning, splitSteps, type LeanOutline, type LeanSpacing, type Point } from '../src/lib/lean-spacing';
 
 // A plain block alphabet: every letter is made of rectangles, 700 units tall for
 // capitals and 460 for small letters.
@@ -34,7 +34,11 @@ const stepOf = (s: LeanSpacing, a: string, b: string, pairs = true) =>
   s.placements.get(a)!.advance - s.placements.get(a)!.shift + s.placements.get(b)!.shift +
   (pairs ? s.pairs.find((p) => p.leftChar === a && p.rightChar === b)?.value ?? 0 : 0);
 const uprightGap = (s: LeanSpacing, outlines: LeanOutline[], degrees: number, a: string, b: string) => {
-  const edge = (c: string) => uprightExtent(outlines.find((o) => o.char === c)!.contours, degrees);
+  const t = Math.tan((degrees * Math.PI) / 180);
+  const edge = (c: string) => {
+    const xs = outlines.find((o) => o.char === c)!.contours.flat().map(([x, y]) => x - y * t);
+    return { left: Math.min(...xs), right: Math.max(...xs) };
+  };
   return stepOf(s, a, b) + edge(b).left - edge(a).right;
 };
 

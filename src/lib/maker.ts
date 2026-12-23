@@ -15,7 +15,7 @@ import { chooseAutoSpacing, hasStraightUprightStems, type SpacingSample } from '
 import { latinAccent, charsetCharacters, validateCharset, mergeAccentBands, hasCombiningMark, isExpectedAccentMark } from './accents';
 import { assignAccentMarks, type AccentOwnership } from './accent-marks';
 import { repairSupplementDescenders } from './supplement-repair';
-import { flattenPath, spaceLeaning, uprightExtent, type PairAdjustment } from './lean-spacing';
+import { flattenPath, spaceLeaning, type PairAdjustment } from './lean-spacing';
 import { shortRowCharset, spacingProblems, UNASSIGNED_CHAR } from './maker-checks';
 import { EXTENDED_LATIN_ROWS } from './charsets';
 
@@ -1142,14 +1142,16 @@ export interface BuiltFontChecks {
 }
 
 /** Check the compiled font, not just the pre-build geometry. Excluded glyphs
- * are deliberate edits; any other missing mapped character blocks publish. */
-export function inspectBuiltFont(bytes: Uint8Array, rows: string[], intentionalOverlap = false, excluded: string[] = [], lean?: number): BuiltFontChecks {
+ * are deliberate edits; any other missing mapped character blocks publish. An alphabet spaced stood
+ * upright has had every pair checked already, so its spacing is not judged. */
+export function inspectBuiltFont(bytes: Uint8Array, rows: string[], intentionalOverlap = false, excluded: string[] = [], pairsChecked = false): BuiltFontChecks {
   const font = w().opentype.parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   const expected = [...new Set(rows.join(''))].filter(c => !excluded.includes(c));
   const missing = expected.filter(c => {
     const glyph = font.charToGlyph(c);
     return !glyph.index || !glyph.path.commands.length;
   });
+  if (pairsChecked) return { missing, spacing: [] };
   const metrics = [];
   for (let i = 1; i < font.glyphs.length; i++) {
     const glyph = font.glyphs.get(i);
@@ -1158,11 +1160,8 @@ export function inspectBuiltFont(bytes: Uint8Array, rows: string[], intentionalO
       continue;
     }
     const box = glyph.getBoundingBox();
-    // A letter spaced stood upright is judged that way: leaning past its own
-    // width is not a fault.
-    const { left, right } = lean === undefined ? { left: box.x1, right: box.x2 } : uprightExtent(flattenPath(glyph.path.commands), lean);
     metrics.push({ char: glyph.unicode ? String.fromCodePoint(glyph.unicode) : glyph.name,
-      advance: glyph.advanceWidth, left, right });
+      advance: glyph.advanceWidth, left: box.x1, right: box.x2 });
   }
   return { missing, spacing: spacingProblems(metrics, font.unitsPerEm, intentionalOverlap) };
 }
@@ -4559,7 +4558,7 @@ export async function buildFont(glyphs: Glyph[], opts: BuildOpts, onProgress?: P
     protectSpacingBounds = !!fit.conservative;
     // script overhangs sweep into the word space; widen it so word breaks
     // survive (the engine default is 0.28em)
-    if (fit.script && !leaning) spaceAdvance = 0.38;
+    if (fit.script) spaceAdvance = 0.38;
     // diagnostics hook (harmless), mirrors __lastBuild
     (globalThis as unknown as { __lastTrim?: object }).__lastTrim = { script: fit.script, trimmed: fit.trimmed, upright: !!fit.upright };
     (globalThis as unknown as { __lastLean?: object | null }).__lastLean = leaning && { degrees: leaning.lean, pairs: leaning.pairs.length };

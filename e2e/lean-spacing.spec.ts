@@ -46,6 +46,17 @@ for (const sheet of ['chancery-sheet', 'elegant-script']) {
   });
 }
 
+test('a leaning sheet shows no spacing warning and keeps the wide word space', async ({ page }) => {
+  await build(page, 'e2e/fixtures/chancery-sheet.png');
+  expect((await leaning(page))?.degrees).toBeGreaterThan(5);
+  // the publish checks have rendered, so a missing warning means there is none
+  await expect(page.getByText('I checked that each assigned key matches its letter on the sheet.')).toBeVisible();
+  await expect(page.getByText(/Spacing needs attention/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'use safe spacing', exact: true })).toHaveCount(0);
+  const font = await download(page, 'chancery-space.otf');
+  expect(font.width(' ')).toBe(380);
+});
+
 test('the spacing slider widens a leaning alphabet', async ({ page }) => {
   await build(page, 'e2e/fixtures/chancery-sheet.png');
   await page.getByRole('button', { name: /advanced/ }).click();

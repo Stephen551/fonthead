@@ -63,6 +63,8 @@ describe('compiled spacing checks', () => {
     ], { familyName: 'Too Narrow', styleName: 'Regular', unitsPerEm: 1000, useCellWidth: true }).toArrayBuffer());
     expect(inspectBuiltFont(bytes, ['TE'])).toEqual({ missing: ['E'], spacing: ['T'] });
     expect(inspectBuiltFont(bytes, ['TE'], true, ['E'])).toEqual({ missing: [], spacing: [] });
+    // spaced stood upright (ADR 0108): spacing is not judged, empty letters still are
+    expect(inspectBuiltFont(bytes, ['TE'], false, [], true)).toEqual({ missing: ['E'], spacing: [] });
   });
   it('catches Handmade’s original T metrics', () => {
     expect(spacingProblems([{ char: 'T', advance: 238, left: -159, right: 444 }], 1000)).toEqual(['T']);

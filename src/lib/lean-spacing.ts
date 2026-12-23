@@ -371,11 +371,3 @@ export function spaceLeaning(outlines: LeanOutline[], pct: number): LeanSpacing 
   }
   return { lean, pairs, placements: new Map([...sides].map(([char, s]) => [char, { shift: s.left, advance: s.left + s.right }])) };
 }
-
-/** Left and right edge of an outline stood upright. */
-export function uprightExtent(contours: Point[][], lean: number): Edges {
-  const t = slope(lean);
-  let left = Infinity, right = -Infinity;
-  for (const c of contours) for (const [x, y] of c) { left = Math.min(left, x - y * t); right = Math.max(right, x - y * t); }
-  return { left, right };
-}
