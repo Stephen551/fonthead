@@ -221,6 +221,50 @@
       "alert": ""
     },
     {
+      "name": "corpus/lean-fresh-italic-constantia",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/lean-fresh-italic-palatino",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/lean-fresh-script-freestyle",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
+      "name": "corpus/lean-fresh-script-french",
+      "outcome": "EXACT",
+      "rank": 1,
+      "correct": 73,
+      "blank": 0,
+      "wrong": 0,
+      "makerRows": 6,
+      "truthRows": 6,
+      "alert": ""
+    },
+    {
       "name": "corpus/light-segoe",
       "outcome": "EXACT",
       "rank": 1,
@@ -772,14 +816,14 @@
     }
   ],
   "totals": {
-    "sheets": 70,
+    "sheets": 74,
     "outcomes": {
-      "EXACT": 26,
+      "EXACT": 30,
       "BLANKS": 38,
       "WRONG_FLAGGED": 6,
       "WRONG_SILENT": 0
     },
-    "correct": 4789,
+    "correct": 5081,
     "blank": 1139,
     "wrong": 370
   }
